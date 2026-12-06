@@ -1,0 +1,10 @@
+{
+  "name": "die-stille-armee",
+  "version": "1.0.0",
+  "description": "Die stille Armee – Gemeinsam zur Ruhe! Ein browserbasiertes Fantasy-Spiel zur Förderung von Ruhe und Konzentration im Klassenraum.",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "test": "node tests/run.js"
+  }
+}

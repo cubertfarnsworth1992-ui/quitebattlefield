@@ -1,0 +1,799 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Die stille Armee – Gemeinsam zur Ruhe!</title>
+<style>
+:root{--bg:#1b2a3d;--card:#fff8e8;--ink:#2b2340;--acc:#f6b93b;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1824;--card:#2a2540;--ink:#fff3d6}}
+*{box-sizing:border-box}
+html,body{height:100%;min-height:100%;margin:0;overflow:hidden;background:var(--bg);font-family:"Trebuchet MS","Segoe UI",system-ui,sans-serif;-webkit-user-select:none;user-select:none;touch-action:manipulation}
+#app{display:flex;flex-direction:column;height:100dvh;min-height:0}
+@supports not (height:100dvh){#app{height:100%}}
+#wrap{flex:1;min-height:0}
+canvas{width:100%;height:100%;object-fit:contain;display:block}
+#bar{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;padding:8px 10px;max-height:34vh;overflow:auto}#bar button{font-size:clamp(14px,1.35vw,20px);min-height:48px;padding:0 14px}
+button{font:inherit;font-weight:800;font-size:20px;min-height:56px;padding:0 22px;border:0;border-radius:16px;background:var(--acc);color:#2b2340;cursor:pointer;box-shadow:0 4px 0 #b47d0f}
+button:active{transform:translateY(3px);box-shadow:0 1px 0 #b47d0f}
+button.g{background:#5fd08a;box-shadow:0 4px 0 #2c8a50}
+button.s{background:#d9d4ee;box-shadow:0 4px 0 #8f88b5}
+button:disabled{opacity:.5}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:4px solid #fff;outline-offset:2px}
+#rot{display:none;position:fixed;inset:0;background:var(--bg);color:#fff;z-index:9;align-items:center;justify-content:center;text-align:center;font-size:28px;padding:30px}
+@media(orientation:portrait){#rot{display:flex}}
+#set{display:none;position:fixed;inset:0;background:rgba(10,10,30,.7);z-index:5;align-items:center;justify-content:center;padding:12px}
+#set.open{display:flex}
+.card{background:var(--card);color:var(--ink);border-radius:22px;padding:20px 26px;max-width:760px;width:100%;max-height:92%;overflow:auto}
+.card h2{margin:0 0 8px}.row{display:grid;grid-template-columns:1fr 1.2fr;gap:10px;align-items:center;margin:8px 0}
+.row input[type=range],.row select{width:100%;min-height:36px;font-size:17px}.row input[type=range]{height:40px;accent-color:#e0a21b}.card h3{margin:18px 0 4px;padding-top:10px;border-top:2px solid #0002}.hd{position:sticky;top:0;z-index:3;display:flex;justify-content:space-between;align-items:center;gap:12px;background:var(--card);margin:-20px -26px 8px;padding:16px 26px 10px;border-bottom:2px solid #0002}.hd h2{margin:0}.hd button{min-height:48px}.row label{line-height:1.25}.row input[type=checkbox]{width:28px;height:28px}
+#ov{background:#0001;border-radius:12px;padding:10px;margin:8px 0;font-size:17px}
+p{margin:6px 0;line-height:1.4}
+</style></head><body>
+<div id="app"><div id="wrap"><canvas id="cv" width="1600" height="900"></canvas></div>
+<div id="bar">
+<button id="bMic" class="s"></button><button id="bCal" class="s">🎚 Kalibrieren</button>
+<button id="bStart" class="g">▶ Ruhephase starten</button><button id="bTog" class="s"></button>
+<button id="bEnd">⏹ Ruhephase beenden</button><button id="bFight" class="g">⚔ Kampf starten</button>
+<button id="bNew" class="g">↻ Neue Runde</button><button id="bSet" class="s">⚙ Einstellungen</button></div></div>
+<div id="rot">Bitte dreht das iPad ins Querformat, damit eure Armeen genug Platz haben!</div>
+<div id="set"><div class="card"><div class="hd"><h2>Einstellungen</h2><button id="bClose2" class="g">✕ Schließen</button></div><div id="ov"></div><div id="sb"></div>
+<h2>Datenschutz</h2><p>Das Mikrofon misst ausschließlich, wie laut es im Raum ist. Es gibt keine Aufnahme, keine Spracherkennung und keine Übertragung. Bei aktivem Mikrofon muss vor dem Start kalibriert werden. Alles passiert nur in diesem Browser-Fenster. Es gibt keine Konten, keine Namen, keine Werbung und kein Tracking. Beim Ausschalten oder Verlassen wird das Mikrofon vollständig freigegeben. Der Browser erlaubt das Mikrofon nur über eine sichere HTTPS-Adresse und nach eurer Zustimmung. Ohne Mikrofon steuert die Lehrkraft die Ruhephase von Hand.</p><p><small>Die Pegelanzeige in dBFS ist ein relativer digitaler Messwert und keine geeichte Schallpegelmessung in dB(A). Kalibriert bitte in der Lautstärke, die während eurer Ruhephase als leise gelten soll.</small></p>
+<p><small>Tasten: Leertaste = Pause/Weiter (manuell) · Enter = Hauptaktion · S = Einstellungen · D = Debug ×10</small></p>
+<button id="bClose" class="g">Schließen</button></div></div>
+<script>
+"use strict";
+/* ================= KONFIGURATION (zentral) ================= */
+const W=1600,H=900,TILE=70;
+const CFG={
+ milestones:[{t:30,u:'sword'},{t:60,u:'archer'},{t:180,u:'knight'},{t:300,u:'unicorn'},{t:420,u:'wizard'},{t:600,u:'dragon'}],
+ mic:{smooth:.22,tolerance:1,pauseDelay:1.2,hyst:3,calibSecs:5},
+ ratio:{easy:.6,normal:.8,hard:1.0},
+ limits:{orcAxe:10,orcBow:10,troll:5,blackKnight:5,minotaur:3,hydra:2},
+ battleMaxSecs:120,debugMult:10,aoeFactor:.6,
+ units:{
+  sword:{n:'Schwertkämpfer',acc:'einen Schwertkämpfer',dat:'Schwertkämpfer',hp:110,dmg:18,rng:1.1,cd:1.0,arm:2,spd:90,sc:1.05,top:125,dur:.45},
+  archer:{n:'Bogenschütze',acc:'einen Bogenschützen',dat:'Bogenschützen',hp:70,dmg:14,rng:4.6,cd:1.5,arm:0,spd:70,sc:1,top:120,dur:.5,ranged:1,arrow:700},
+  knight:{n:'Ritter',acc:'einen Ritter',dat:'Ritter',hp:180,dmg:26,rng:1.3,cd:1.4,arm:5,spd:170,sc:1.1,top:160,dur:.55,charge:1.5,mount:1},
+  dragon:{n:'Drache',acc:'einen mächtigen Drachen',dat:'Drachen',hp:240,dmg:32,rng:4.0,cd:2.0,arm:4,spd:80,sc:1.25,top:250,dur:.8,ranged:1,fly:1,aoe:110,arrow:420},
+  orcAxe:{n:'Orc-Axtkämpfer',hp:100,dmg:17,rng:1.0,cd:1.2,arm:2,spd:85,sc:1.15,top:125,dur:.5},
+  orcBow:{n:'Orc-Bogenschütze',hp:70,dmg:13,rng:4.2,cd:1.6,arm:0,spd:65,sc:.9,top:110,dur:.5,ranged:1,arrow:650},
+  troll:{n:'Troll',hp:260,dmg:30,rng:1.2,cd:2.2,arm:5,spd:50,sc:1.55,top:185,dur:.9},
+  unicorn:{n:'Einhorn',acc:'ein Einhorn',dat:'Einhorn',hp:160,dmg:24,rng:3.2,cd:1.5,arm:3,spd:140,sc:1.1,top:170,dur:.55,ranged:1,arrow:620,pk:'rainbow',sy:115},
+  wizard:{n:'Zauberer',acc:'einen Zauberer',dat:'Zauberer',hp:85,dmg:26,rng:5,cd:2.2,arm:0,spd:70,sc:1.05,top:170,dur:.6,ranged:1,arrow:520,pk:'bolt',aoe:85,sy:115},
+  blackKnight:{n:'Schwarzer Ritter',hp:190,dmg:24,rng:1.2,cd:1.5,arm:6,spd:80,sc:1.15,top:140,dur:.5},
+  minotaur:{n:'Minotaurus',hp:240,dmg:32,rng:1.2,cd:2.0,arm:3,spd:100,sc:1.5,top:195,dur:.7,charge:1.3},
+  hydra:{n:'Hydra',hp:320,dmg:22,rng:3.0,cd:1.8,arm:2,spd:45,sc:1.3,top:240,dur:.85,ranged:1,arrow:500,pk:'water',aoe:70,sy:180}
+ }};
+const U=CFG.units,$=id=>document.getElementById(id);
+const FOE_ORDER=['orcBow','hydra','troll','minotaur','blackKnight','orcAxe']; // hinten -> vorne
+const foePos=(i,n)=>{const sp=n>24?72:90,col=Math.floor(i/4),row=i%4;return[1330-col*sp+(row%2)*30,640+row*58]};
+const PCOL={fire:['#ffb43b','#fff2a0','#ff7a3b'],rainbow:['#ff6b8b','#ffd93b','#5fd08a','#6ab7ff','#b58cff'],bolt:['#b58cff','#fff','#6ab7ff'],water:['#6ab7ff','#fff','#9fe8ff']};
+const DEF={bg:0,bal:'auto',diff:'normal',custom:80,orcAxe:2,orcBow:2,troll:0,blackKnight:0,minotaur:0,hydra:0,diag:false,micDev:'',micProc:false,sens:50,thr:-48,tol:1,pdel:1.2,autoEnd:0,sound:true,anim:true,debug:false};
+const fmt=s=>{s=Math.max(0,Math.floor(s));return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')};
+const fmtS=s=>{s=Math.ceil(s);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
+const fmtLong=s=>{s=Math.floor(s);if(s<60)return s+' Sekunden';const m=Math.floor(s/60),r=s%60;return r?m+':'+String(r).padStart(2,'0')+' Minuten':m+(m===1?' Minute':' Minuten')};
+/* ================= RUHEZEIT-LOGIK (rein, testbar) ================= */
+class CalmTracker{
+ constructor(o){this.o=o;this.reset()}
+ reset(){this.time=0;this.sm=-90;this.paused=false;this.loud=0;this.quiet=0}
+ step(dt,raw,thr,speed=1,o=this.o){
+  if(!Number.isFinite(dt)||dt<=0||!Number.isFinite(raw)||!Number.isFinite(thr))return;
+  const smooth=Math.max(.05,Number(o.smooth)||.25);
+  this.sm+=(raw-this.sm)*(1-Math.exp(-dt/smooth));
+  const hysteresis=Math.max(1,Number(o.hyst)||3);
+  if(!this.paused){
+   if(this.sm>thr){
+    this.loud+=dt;
+    if(this.loud>=Math.max(0,Number(o.tolerance)||0)){this.paused=true;this.quiet=0}
+   }else this.loud=Math.max(0,this.loud-dt*1.5);
+  }else{
+   if(this.sm<thr-hysteresis){
+    this.quiet+=dt;
+    if(this.quiet>=Math.max(0,Number(o.pauseDelay)||0)){this.paused=false;this.loud=0}
+   }else this.quiet=0;
+  }
+  if(!this.paused)this.time+=dt*Math.max(0,Number(speed)||1);
+ }
+}
+const strength=l=>{let hp=0,dps=0;for(const k of l){hp+=k.hp*(1+k.arm*.06);dps+=k.dmg/k.cd*(k.rng>3?1.15:1)*(k.aoe?1.5:1)*(k.charge?1.1:1)}return Math.sqrt(hp*dps)};
+const cntList=c=>{const l=[];for(const t in c)for(let i=0;i<c[t];i++)l.push(U[t]);return l};
+/* ================= ZUSTAND ================= */
+const S={phase:'idle',set:{...DEF},tr:new CalmTracker(CFG.mic),units:[],foes:[],parts:[],proj:[],banners:[],unlocked:[],t:0,calm:0,
+ mic:{on:false,calibrated:false},disp:0,micMsg:'Mikrofon aus – ihr könnt die Ruhephase von Hand steuern.',cal:null,manualRun:true,bt:0,endT:0,result:null,autoT:0,fx:[],foeCounts:{orcAxe:0,orcBow:0,troll:0,blackKnight:0,minotaur:0,hydra:0},battleStart:null};
+try{
+ const stored=JSON.parse(localStorage.getItem('stilleArmee2')||'{}');
+ if(stored&&typeof stored==='object'){
+  Object.assign(S.set,stored);
+  // Migration: ältere Versionen speicherten einen positiven, willkürlichen Pegelwert statt dBFS.
+  if(Number.isFinite(Number(stored.thr))&&Number(stored.thr)>0)S.set.thr=-48;
+ }
+}catch(e){}
+const save=()=>{try{localStorage.setItem('stilleArmee2',JSON.stringify(S.set))}catch(e){}};
+// Schwelle in dBFS. Links am Empfindlichkeitsregler = niedrigere Schwelle = empfindlicher.
+const effThr=()=>Math.max(-80,Math.min(-18,Number(S.set.thr)+(Number(S.set.sens)-50)*.2));
+const ratio=()=>S.set.diff==='custom'?S.set.custom/100:CFG.ratio[S.set.diff];
+/* ================= SOUND ================= */
+let AC=null;
+function beep(f,d=.12,ty='sine',v=.06,dl=0){if(!S.set.sound||(S.mic.on&&S.phase==='calm'))return; /* keine Töne, während das Mikrofon die Ruhe misst */try{AC=AC||new(window.AudioContext||window.webkitAudioContext)();const o=AC.createOscillator(),g=AC.createGain(),t0=AC.currentTime+dl;o.type=ty;o.frequency.value=f;g.gain.setValueAtTime(v,t0);g.gain.exponentialRampToValueAtTime(.0001,t0+d);o.connect(g);g.connect(AC.destination);o.start(t0);o.stop(t0+d)}catch(e){}}
+addEventListener('pointerdown',()=>{try{AC=AC||new(window.AudioContext||window.webkitAudioContext)();AC.resume()}catch(e){}},{once:true});
+/* ================= MIKROFON (nur Lautstärke, lokal) ================= */
+let mStream=null,mCtx=null,mAn=null,mBuf=null,mSource=null,mSilentGain=null,micPending=false;
+let mSP=null,mSPrms=0,mSPpk=0;
+let resumeMicAudio=()=>{};
+async function micOn(){
+ if(S.phase!=='idle'||S.mic.on||micPending)return;
+ micPending=true;
+ try{
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw new Error('nosupport');
+  if(!window.isSecureContext&&location.hostname!=='localhost'&&location.hostname!=='127.0.0.1')throw new Error('insecure');
+  const AudioCtor=window.AudioContext||window.webkitAudioContext;
+  if(!AudioCtor)throw new Error('noaudio');
+
+  // AudioContext direkt in der Benutzeraktion starten (wichtig für Safari/iPadOS).
+  try{mCtx=new AudioCtor({latencyHint:'interactive'})}catch(_){mCtx=new AudioCtor()}
+  if(mCtx.state==='suspended')await mCtx.resume();
+  mStream=await navigator.mediaDevices.getUserMedia({
+   audio:{channelCount:{ideal:1},echoCancellation:!!S.set.micProc,noiseSuppression:!!S.set.micProc,autoGainControl:!!S.set.micProc,...(S.set.micDev?{deviceId:{exact:S.set.micDev}}:{})},
+   video:false
+  });
+  if(mCtx.state==='suspended')await mCtx.resume();
+
+  buildGraph();
+
+  fillDevices();S.mic.on=true;S.mic.calibrated=false;S.disp=-90;S.sigT=null;S.noSignal=false;S.rebuilt=false;S.agcTried=false;S.lowT=0;
+  S.micMsg='Mikrofon aktiv. Bitte kalibrieren, während es im Raum so ruhig ist, wie es später sein soll.';
+  resumeMicAudio=()=>{
+   if(mCtx&&mCtx.state==='suspended')mCtx.resume().catch(()=>{});
+  };
+  document.addEventListener('pointerdown',resumeMicAudio);
+  mCtx.addEventListener('statechange',()=>{
+   if(S.mic.on&&mCtx&&mCtx.state!=='running'){
+    if(S.phase==='calm'){S.tr.paused=true;S.manualRun=false;}
+    S.micMsg='Die Audioverarbeitung wurde vom Browser angehalten. Tippt einmal auf den Bildschirm, um sie fortzusetzen.';
+   }
+  });
+  const track=mStream.getAudioTracks()[0];
+  if(track)track.addEventListener('ended',()=>{
+   if(S.mic.on){micOff();S.micMsg='Mikrofonverbindung beendet. Die Ruhezeit ist pausiert – bitte Mikrofon erneut aktivieren oder manuell fortfahren.';ui()}
+  },{once:true});
+ }catch(e){
+  micOff();
+  if(e&&e.name==='NotAllowedError')S.micMsg='Mikrofonzugriff wurde nicht erlaubt. Bitte die Berechtigung in Safari prüfen oder den manuellen Modus verwenden.';
+  else if(e&&e.name==='NotFoundError')S.micMsg='Kein Mikrofon gefunden. Der manuelle Modus ist verfügbar.';
+  else if(e&&e.message==='insecure')S.micMsg='Mikrofonzugriff benötigt HTTPS. Bitte die GitHub-Pages-Adresse mit https:// öffnen.';
+  else S.micMsg='Mikrofon nicht verfügbar. Bitte Safari-Berechtigung und Audio-Unterstützung prüfen.';
+ }finally{
+  micPending=false;ui();
+ }
+}
+function micOff({pauseDuringCalm=true}={}){
+ const wasOn=S.mic.on;
+ S.mic.on=false;S.mic.calibrated=false;S.cal=null;S.disp=-90;
+ document.removeEventListener('pointerdown',resumeMicAudio);
+ if(mSource){try{mSource.disconnect()}catch(e){}mSource=null}
+ if(mAn){try{mAn.disconnect()}catch(e){}mAn=null}
+  if(mSP){try{mSP.onaudioprocess=null;mSP.disconnect()}catch(e){}mSP=null}
+ if(mSilentGain){try{mSilentGain.disconnect()}catch(e){}mSilentGain=null}
+ if(mStream){for(const track of mStream.getTracks())try{track.stop()}catch(e){}mStream=null}
+ if(mCtx){const old=mCtx;mCtx=null;try{const closing=old.close();if(closing&&closing.catch)closing.catch(()=>{})}catch(e){}}
+ mBuf=null;resumeMicAudio=()=>{};
+ if(wasOn&&pauseDuringCalm&&S.phase==='calm'){
+  S.manualRun=false;S.tr.paused=true;S.tr.loud=0;S.tr.quiet=0;
+ }
+}
+addEventListener('pagehide',()=>micOff());
+function diagPanel(){
+ const tr=mStream&&mStream.getAudioTracks()[0];
+ const L=[`AudioContext: ${mCtx?mCtx.state:'–'} · ${mCtx?Math.round(mCtx.sampleRate):'–'} Hz`,
+  `Mikrofon-Spur: ${tr?tr.readyState+(tr.muted?' · STUMM':' · aktiv')+(tr.enabled?'':' · deaktiviert'):'keine'}`,
+  `Gerät: ${tr?(tr.label||'(ohne Namen)'):'–'} · Spitze: ${(S.lastPk||0).toExponential(1)}`,
+  `Pegel roh: ${S.lastLvl==null?'keine Daten':S.lastLvl.toFixed(1)+' dBFS'} · Anzeige: ${Math.round(S.disp)} dBFS · Signal: ${S.noSignal?'KEINS (nur Nullen)':'ok'}`,
+  `Grenze: ${Math.round(effThr())} dBFS · kalibriert: ${S.mic.calibrated?'ja':'nein'} · Tracker: ${S.tr.sm.toFixed(1)} dBFS`,
+  `Laut seit ${S.tr.loud.toFixed(1)} s · ${S.tr.paused?'pausiert':'zählt'} · leise seit ${S.tr.quiet.toFixed(1)} s`];
+ c.fillStyle='#000b';rr(30,178,640,L.length*25+14,12);L.forEach((x,i)=>txt(x,42,198+i*25,17,'#9fe8b0','left',null,600))}
+/* Sehr leises/stummes Signal: Verstärkung & Filter des Browsers zuschalten (ohne neue Berechtigungsabfrage) */
+async function tryAgc(){
+ const tk=mStream&&mStream.getAudioTracks()[0];if(!tk)return;
+ try{await tk.applyConstraints({echoCancellation:true,noiseSuppression:true,autoGainControl:true});S.set.micProc=true;save();S.mic.calibrated=false;S.cal=null;S.sigT=null;
+  S.micMsg='Mikrofon war sehr leise – Verstärkung des Browsers wurde eingeschaltet. Bitte neu kalibrieren.';syncUI();ui()}
+ catch(e){S.micMsg='Das Mikrofon liefert fast nur Stille. Bitte in den Einstellungen das richtige Mikrofon wählen und den Eingangspegel im System prüfen.'}}
+async function fillDevices(){
+ try{const ds=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='audioinput'),el=$('s_micDev');
+  el.innerHTML='<option value="">Standard</option>'+ds.map((d,i)=>`<option value="${d.deviceId}">${(d.label||'Mikrofon '+(i+1)).replace(/</g,'')}</option>`).join('');el.value=S.set.micDev||''}catch(e){}}
+function buildGraph(){
+ mAn=mCtx.createAnalyser();mAn.fftSize=2048;mAn.smoothingTimeConstant=0;mBuf=new Float32Array(mAn.fftSize);
+ mSource=mCtx.createMediaStreamSource(mStream);mSilentGain=mCtx.createGain();mSilentGain.gain.value=0; // Graph aktiv halten, nichts ist hörbar
+ mSource.connect(mAn);mAn.connect(mSilentGain);
+ if(mCtx.createScriptProcessor){ // zweiter, unabhängiger Messweg (falls der Analyser in diesem Browser nur Nullen liefert)
+  mSP=mCtx.createScriptProcessor(2048,1,1);mSPrms=0;mSPpk=0;
+  mSP.onaudioprocess=e=>{const d=e.inputBuffer.getChannelData(0);let q=0,pk=0;for(let i=0;i<d.length;i++){const v=d[i];q+=v*v;const a=v<0?-v:v;if(a>pk)pk=a}mSPrms=Math.sqrt(q/d.length);mSPpk=pk};
+  mSource.connect(mSP);mSP.connect(mSilentGain)}
+ mSilentGain.connect(mCtx.destination)}
+/* Fallback: Audio-Verarbeitung mit frischem AudioContext neu aufbauen (Workaround für iOS/Safari und Chrome) */
+async function rebuildAudio(){
+ try{
+  const old=mCtx;mAn=null;
+  for(const n of[mSource,mSP,mSilentGain]){try{n&&n.disconnect()}catch(e){}}
+  if(mSP)mSP.onaudioprocess=null;mSP=mSource=mSilentGain=null;
+  try{old&&old.close()}catch(e){}
+  mCtx=new(window.AudioContext||window.webkitAudioContext)();
+  try{await mCtx.resume()}catch(e){}
+  buildGraph();S.sigT=null;S.micMsg='Audio-Verarbeitung wird neu gestartet …';
+ }catch(e){}}
+function rawLevel(){
+ if(!S.mic.on||!mAn||!mBuf||!mCtx||mCtx.state!=='running'){S.noSignal=false;return null}
+ mAn.getFloatTimeDomainData(mBuf);
+ let sum=0,pk=0;for(let i=0;i<mBuf.length;i++){const v=mBuf[i];sum+=v*v;const a=v<0?-v:v;if(a>pk)pk=a}
+ let rms=Math.sqrt(sum/mBuf.length);
+ if(mSPrms>rms)rms=mSPrms;if(mSPpk>pk)pk=mSPpk;mSPrms*=.85;mSPpk*=.85;
+ S.lastPk=pk;S.lastRms=rms;if(pk>2e-5||S.sigT==null)S.sigT=S.t;          // letzter Zeitpunkt mit echtem Signal (ein echtes Mikrofon liefert nie exakt 0)
+ S.noSignal=S.t-S.sigT>1.2;
+ if(pk<=2e-5)return null;                     // nur Nullen = keine Messung (NICHT 'sehr leise') -> Ruhezeit pausiert sofort
+ const db=20*Math.log10(Math.max(rms,1e-5));
+ return Number.isFinite(db)?Math.max(-90,Math.min(0,db)):null}
+/* ================= BALANCING ================= */
+function scaledFoeStats(type){
+ const base=U[type];
+ const presets={easy:{hp:.84,dmg:.78,arm:.9},normal:{hp:.95,dmg:.92,arm:.95},hard:{hp:1,dmg:1,arm:1},custom:{hp:S.set.custom/100,dmg:S.set.custom/100,arm:S.set.custom/100}};
+ const scale=presets[S.set.diff]||presets.normal;
+ return{...base,hp:Math.max(1,Math.round(base.hp*scale.hp)),dmg:Math.max(1,Math.round(base.dmg*scale.dmg)),arm:Math.max(0,Math.round(base.arm*scale.arm))};
+}
+function foeUnits(c,scaleStats=S.set.bal==='auto'){
+ const list=[];FOE_ORDER.forEach(t=>{for(let i=0;i<(c[t]||0);i++)list.push(t)});
+ return list.map((t,i)=>{
+  const [px,py]=foePos(i,list.length),u=mkUnit(t,'foe',px,py);u.slot=i;
+  if(scaleStats){u.k=scaledFoeStats(t);u.max=u.hp=u.k.hp}
+  return u;
+ });
+}
+/* Gegnerarmee fortschreiben: bestehende Figuren bleiben unverändert an ihrem Platz, es kommen nur neue dazu */
+function syncFoes(old,c){
+ const out=old.filter(u=>u.def<0),have={},used=new Set(out.map(u=>u.slot));out.forEach(u=>have[u.type]=(have[u.type]||0)+1);
+ const total=FOE_ORDER.reduce((a,t)=>a+(c[t]||0),0);let slot=0;
+ for(const t of FOE_ORDER)for(let i=have[t]||0;i<(c[t]||0);i++){
+  while(used.has(slot))slot++;used.add(slot);
+  const [px,py]=foePos(slot,total),u=mkUnit(t,'foe',px,py,0);u.slot=slot;u.k=scaledFoeStats(t);u.max=u.hp=u.k.hp;out.push(u)}
+ return out}
+/* Ein vollständig isolierter, deterministischer Probekampf. Er verändert niemals S oder echte Spielfiguren. */
+function simulateArmyBattle(ownIds,foeCounts){
+ const foeTotal=FOE_ORDER.reduce((a,t)=>a+(foeCounts[t]||0),0);
+  const make=(type,side,index)=>{
+  const k=side==='foe'?scaledFoeStats(type):U[type],pos=side==='me'?(SLOT[type]||[300+index*35,650]):foePos(index,foeTotal);
+  return{type,k,x:pos[0],y:pos[1],hp:k.hp,max:k.hp,cd:.35,charged:false,side};
+ };
+ const own=(ownIds||[]).map((id,i)=>make(id,'me',i));
+ const foe=[];let ix=0;
+ for(const type of FOE_ORDER)for(let i=0;i<(foeCounts[type]||0);i++)foe.push(make(type,'foe',ix++));
+ const ownMax=own.reduce((a,u)=>a+u.max,0),foeMax=foe.reduce((a,u)=>a+u.max,0);
+ if(!own.length)return{ownAlive:false,foeAlive:foe.length>0,ownRatio:0,foeRatio:foeMax?1:0,duration:0};
+ if(!foe.length)return{ownAlive:true,foeAlive:false,ownRatio:1,foeRatio:0,duration:0};
+ const dt=.1;let duration=0;
+ const damage=(target,amount)=>{if(target.hp<=0)return;target.hp-=Math.max(1,Math.round(amount-target.k.arm))};
+ for(;duration<CFG.battleMaxSecs;duration+=dt){
+  const actions=[];
+  for(const attacker of [...own,...foe]){
+   if(attacker.hp<=0)continue;
+   attacker.cd-=dt;
+   const enemies=attacker.side==='me'?foe:own;
+   let target=null,best=Infinity;
+   for(const candidate of enemies){if(candidate.hp<=0)continue;const d=Math.hypot(candidate.x-attacker.x,candidate.y-attacker.y);if(d<best){best=d;target=candidate}}
+   if(!target)continue;
+   const dx=target.x-attacker.x,dy=target.y-attacker.y,dist=Math.max(1,Math.hypot(dx,dy));
+   const reach=attacker.k.rng*TILE+(attacker.k.ranged?0:24);
+   if(dist>reach){const move=Math.min(attacker.k.spd*dt,dist-reach);attacker.x+=dx/dist*move;attacker.y+=dy/dist*move*.7}
+   else if(attacker.cd<=0){
+    const multiplier=attacker.k.charge&&!attacker.charged?attacker.k.charge:1;
+    if(attacker.k.charge&&!attacker.charged)attacker.charged=true;
+    actions.push({attacker,target,damage:attacker.k.dmg*multiplier,aoe:attacker.k.aoe||0,side:attacker.side});
+    attacker.cd=attacker.k.cd;
+   }
+  }
+  for(const hit of actions){
+   if(hit.target.hp>0)damage(hit.target,hit.damage);
+   if(hit.aoe>0){const enemies=hit.side==='me'?foe:own;for(const other of enemies){if(other!==hit.target&&other.hp>0&&Math.hypot(other.x-hit.target.x,other.y-hit.target.y)<hit.aoe)damage(other,hit.damage*CFG.aoeFactor)}}
+  }
+  if(!own.some(u=>u.hp>0)||!foe.some(u=>u.hp>0))break;
+ }
+ const ownHp=own.reduce((a,u)=>a+Math.max(0,u.hp),0),foeHp=foe.reduce((a,u)=>a+Math.max(0,u.hp),0);
+ return{ownAlive:own.some(u=>u.hp>0),foeAlive:foe.some(u=>u.hp>0),ownRatio:ownHp/ownMax,foeRatio:foeHp/foeMax,duration};
+}
+/* Gegenprobe mit der echten Kampf-Engine (Projektile, Zielwahl, Flächenschaden) */
+function realRem(cnt){
+ const sv=[S.units,S.foes,S.proj,S.parts,S.fx,S.bt,S.endT,S.set.sound];S.set.sound=false;
+ S.units=S.unlocked.map(id=>{const u=mkUnit(id,'me',SLOT[id][0],SLOT[id][1]);u.cd=.5;return u});
+ S.foes=foeUnits(cnt,true);S.foes.forEach(u=>u.cd=.5);S.proj=[];S.parts=[];S.fx=[];S.bt=0;S.endT=0;
+ const mx=S.units.reduce((q,u)=>q+u.max,0);let n=0;
+ while(alive(S.units)&&alive(S.foes)&&S.bt<CFG.battleMaxSecs-1&&n++<2000)battleStep(.1);
+ const rem=alive(S.foes)?-1:S.units.reduce((q,u)=>q+Math.max(0,u.hp),0)/mx;
+ [S.units,S.foes,S.proj,S.parts,S.fx,S.bt,S.endT,S.set.sound]=sv;return rem}
+function autoFoes(seed=null){
+ const counts=Object.fromEntries(FOE_ORDER.map(t=>[t,(seed&&seed[t])||0]));
+ if(!S.unlocked.length)return counts;
+ const ownPower=Math.max(1,strength(S.unlocked.map(id=>U[id])));
+ const targetPower=ownPower*ratio();
+ const reserve={easy:.55,normal:.36,hard:.18,custom:.18}[S.set.diff]??.36;
+ const powerOf=trial=>{
+  const stats=[];
+  for(const [type,count] of Object.entries(trial))for(let i=0;i<count;i++)stats.push(scaledFoeStats(type));
+  return strength(stats);
+ };
+ // Greedy, deterministische Auswahl: Die Gegnerstärke nähert sich dem eingestellten Ziel,
+ // überschreitet es aber nicht. Die Schwierigkeitsstufe skaliert zusätzlich die Gegnerwerte.
+ for(let round=0;round<40;round++){
+  let best=null;
+  for(const type of FOE_ORDER){
+   if(counts[type]>=CFG.limits[type])continue;
+   const trial={...counts,[type]:counts[type]+1};
+   const simulation=simulateArmyBattle(S.unlocked,trial);
+   const fairWin=simulation.ownAlive&&(!simulation.foeAlive||simulation.ownRatio>simulation.foeRatio);
+   if(!fairWin||simulation.ownRatio<reserve)continue;
+   const power=powerOf(trial);
+   if(power<=targetPower+0.001&&(!best||counts[type]<counts[best.type]||(counts[type]===counts[best.type]&&power>best.power))&&realRem(trial)>=reserve*.5)best={trial,power,type}; // abwechslungsreich: seltenste Sorte zuerst
+  }
+  if(!best)break;
+  Object.assign(counts,best.trial);
+ }
+ // Auch bei einer sehr kleinen eigenen Armee soll eine erste Begegnung stattfinden.
+ if(FOE_ORDER.every(t=>!counts[t])){
+  let weakest=null;
+  for(const type of ['orcBow','orcAxe','troll']){
+   const trial={...counts,[type]:1},simulation=simulateArmyBattle(S.unlocked,trial),power=powerOf(trial);
+   const fairWin=simulation.ownAlive&&(!simulation.foeAlive||simulation.ownRatio>simulation.foeRatio)&&simulation.ownRatio>=reserve;
+   if(fairWin&&(!weakest||power<weakest.power))weakest={type,power};
+  }
+  if(weakest)counts[weakest.type]=1;
+ }
+ return counts;
+}
+const manualCounts=()=>Object.fromEntries(FOE_ORDER.map(t=>[t,Number(S.set[t])||0]));
+const curCnt=()=>({...S.foeCounts});
+function buildFoes(keep=false){ // keep=true: bestehende Gegner bleiben, es kommen höchstens neue hinzu
+ const auto=S.set.bal==='auto',counts=auto?autoFoes(keep?S.foeCounts:null):manualCounts();
+ S.foeCounts=Object.fromEntries(FOE_ORDER.map(t=>[t,counts[t]||0]));
+ S.foes=(auto&&keep)?syncFoes(S.foes,S.foeCounts):foeUnits(S.foeCounts,auto);
+}
+const overview=()=>{const c=curCnt(),e=strength(cntList(c)),m=strength(S.unlocked.map(u=>U[u])),all=strength(CFG.milestones.map(x=>U[x.u]));return{e,m,all}};
+const SLOT={sword:[360,650],archer:[170,705],knight:[290,785],dragon:[230,600],unicorn:[450,735],wizard:[105,790]};
+function mkUnit(type,side,x,y,app=1){const k=U[type];return{type,side,k,x,y,hp:k.hp,max:k.hp,cd:Math.random()*.8,anim:'idle',atk:0,did:false,hit:0,def:-1,t:Math.random()*10,seed:Math.random()*6,app,tg:null,rt:0,var:0,charged:false}};
+/* ================= HINTERGRÜNDE (selbst gezeichnet) ================= */
+const rng=s=>()=>{s=(s*16807)%2147483647;return(s-1)/2147483646};
+const mk=fn=>{const o=document.createElement('canvas');o.width=W;o.height=H;fn(o.getContext('2d'),rng(11));return o};
+const sky=(g,a,b)=>{const q=g.createLinearGradient(0,0,0,600);q.addColorStop(0,a);q.addColorStop(1,b);g.fillStyle=q;g.fillRect(0,0,W,H)};
+const cloud=(g,x,y,s,col='#fff')=>{g.fillStyle=col;[[0,0,60],[50,-15,50],[95,5,55],[45,15,50]].forEach(([dx,dy,r])=>{g.beginPath();g.ellipse(x+dx*s,y+dy*s,r*s,r*.6*s,0,0,7);g.fill()})};
+const hills=(g,y,a,col,o)=>{g.fillStyle=col;g.beginPath();g.moveTo(0,H);for(let x=0;x<=W;x+=40)g.lineTo(x,y+Math.sin(x/230+o)*a+Math.sin(x/97+o*2)*a*.3);g.lineTo(W,H);g.fill()};
+const ground=(g,a,b)=>{const q=g.createLinearGradient(0,590,0,H);q.addColorStop(0,a);q.addColorStop(1,b);g.fillStyle=q;g.fillRect(0,590,W,H)};
+const tree=(g,x,y,s)=>{g.fillStyle='#6b4a2b';g.fillRect(x-8*s,y-60*s,16*s,60*s);g.fillStyle='#2f9e4f';[[0,-95,45],[-28,-70,34],[28,-70,34]].forEach(([dx,dy,r])=>{g.beginPath();g.arc(x+dx*s,y+dy*s,r*s,0,7);g.fill()})};
+const pine=(g,x,y,s,col)=>{g.fillStyle='#5a3d24';g.fillRect(x-5*s,y-20*s,10*s,20*s);g.fillStyle=col;for(let i=0;i<3;i++){g.beginPath();g.moveTo(x-(38-i*8)*s,y-(18+i*34)*s);g.lineTo(x,y-(78+i*34)*s);g.lineTo(x+(38-i*8)*s,y-(18+i*34)*s);g.fill()}};
+const BG=[
+ mk((g,r)=>{sky(g,'#5fbcff','#dff4ff');const sg=g.createRadialGradient(1300,130,20,1300,130,280);sg.addColorStop(0,'rgba(255,248,190,.95)');sg.addColorStop(1,'rgba(255,248,190,0)');g.fillStyle=sg;g.fillRect(900,0,700,520);g.fillStyle='#fff3a8';g.beginPath();g.arc(1300,130,60,0,7);g.fill();cloud(g,200,120,1);cloud(g,700,80,.8);cloud(g,1050,170,.7);
+  hills(g,470,40,'#8fd36a',0);hills(g,545,30,'#6fc25a',2);[110,1490,520,1150].forEach((x,i)=>tree(g,x,570,1+i%2*.2));ground(g,'#62c050','#3f9e3f');
+  for(let i=0;i<170;i++){const x=r()*W,y=612+r()*278,z=.6+(y-600)/290;g.strokeStyle='#3f8f3f';g.lineWidth=2*z;g.beginPath();g.moveTo(x,y);g.lineTo(x+r()*4-2,y+10*z);g.stroke();g.fillStyle=['#ff6b8b','#ffd93b','#fff','#b58cff'][i%4];for(let k=0;k<5;k++){g.beginPath();g.arc(x+Math.cos(k*1.2566)*4*z,y+Math.sin(k*1.2566)*4*z,3*z,0,7);g.fill()}g.fillStyle='#ffe27a';g.beginPath();g.arc(x,y,2.4*z,0,7);g.fill()}}),
+ mk((g,r)=>{sky(g,'#5b6fb8','#ffb27a');cloud(g,250,150,1.2,'rgba(255,220,200,.7)');cloud(g,1150,110,1.1,'rgba(255,230,210,.7)');hills(g,500,25,'#6f8f4f',1);
+  g.save();g.translate(800,540);g.scale(.75,.75);g.translate(-800,-540);
+  const cs=(x,y,w,h)=>{const q=g.createLinearGradient(x,0,x+w,0);q.addColorStop(0,'#b9bcd2');q.addColorStop(1,'#767996');g.fillStyle=q;g.fillRect(x,y,w,h);g.fillStyle='rgba(0,0,0,.12)';for(let yy=y+16;yy<y+h;yy+=22)g.fillRect(x,yy,w,2)};
+  cs(660,340,280,200);cs(612,290,70,250);cs(918,290,70,250);cs(752,250,96,120);
+  g.fillStyle='#a2a5be';[[660,340,280],[612,290,70],[918,290,70],[752,250,96]].forEach(([x,y,w])=>{for(let xx=x;xx<x+w-8;xx+=18)g.fillRect(xx+2,y-12,12,12)});
+  g.fillStyle='#c0504d';[[612,290,70],[918,290,70]].forEach(([x,y,w])=>{g.beginPath();g.moveTo(x-8,y-12);g.lineTo(x+w/2,y-80);g.lineTo(x+w+8,y-12);g.fill()});
+  g.fillStyle='#3a3350';[[647,330],[953,330],[785,290],[815,290],[710,400],[890,400]].forEach(([x,y])=>{g.beginPath();g.moveTo(x-7,y+22);g.lineTo(x-7,y+6);g.arc(x,y+6,7,Math.PI,0);g.lineTo(x+7,y+22);g.fill()});
+  g.fillStyle='rgba(255,215,110,.9)';[[647,330],[953,330],[815,290]].forEach(([x,y])=>g.fillRect(x-4,y+6,8,12));
+  g.fillStyle='#5a3d24';g.beginPath();g.moveTo(762,540);g.lineTo(762,500);g.arc(800,500,38,Math.PI,0);g.lineTo(838,540);g.fill();g.fillStyle='#3a2616';for(let i=0;i<4;i++)g.fillRect(768+i*17,500,3,40);
+  g.fillStyle='#555';[[647,172,44],[953,172,44],[800,180,58]].forEach(([x,y,h])=>g.fillRect(x-1,y,3,h));g.restore();
+  ground(g,'#7f9f4d','#5d7a38');g.fillStyle='#a38b5f';g.beginPath();g.ellipse(800,740,420,90,0,0,7);g.fill();
+  [[140,600],[300,610],[1300,605],[1460,600]].forEach(([x,y])=>{g.fillStyle='#9a9db0';g.beginPath();g.moveTo(x-50,y+30);g.lineTo(x-50,y-30);g.lineTo(x-20,y-10);g.lineTo(x,y-45);g.lineTo(x+25,y-5);g.lineTo(x+50,y-25);g.lineTo(x+50,y+30);g.fill()});
+  for(let i=0;i<7;i++){const x=400+r()*800,y=660+r()*200;g.fillStyle='#4a7fc4';g.beginPath();g.arc(x,y,20,0,7);g.fill();g.fillStyle='#f6c343';g.fillRect(x-3,y-18,6,36);g.fillRect(x-18,y-3,36,6)}
+  for(let i=0;i<9;i++){g.fillStyle='#888b99';g.beginPath();g.ellipse(r()*W,640+r()*250,30+r()*30,20+r()*15,0,0,7);g.fill()}}),
+ mk((g,r)=>{sky(g,'#8fd3ff','#eaf7ff');cloud(g,300,100,.9);cloud(g,1200,140,.8);
+  [[200,520,300],[560,520,360],[1000,520,420],[1380,520,300]].forEach(([x,y,h],i)=>{g.fillStyle=i%2?'#6f86aa':'#7d8fb0';g.beginPath();g.moveTo(x-260,y);g.lineTo(x,y-h);g.lineTo(x+260,y);g.fill();g.fillStyle='rgba(20,20,70,.14)';g.beginPath();g.moveTo(x,y-h);g.lineTo(x+260,y);g.lineTo(x+30,y);g.fill();g.fillStyle='#fff';g.beginPath();g.moveTo(x-h*.28,y-h*.72);g.lineTo(x,y-h);g.lineTo(x+h*.28,y-h*.72);g.lineTo(x+h*.1,y-h*.65);g.lineTo(x,y-h*.74);g.lineTo(x-h*.1,y-h*.66);g.fill()});
+  {const wf=g.createLinearGradient(0,350,0,550);wf.addColorStop(0,'#e9f8ff');wf.addColorStop(1,'#9fd8f5');g.fillStyle='#4f5f80';g.beginPath();g.ellipse(1102,350,34,10,0,0,7);g.fill();
+  g.fillStyle=wf;g.beginPath();g.moveTo(1086,350);g.lineTo(1118,350);g.lineTo(1124,548);g.lineTo(1080,548);g.fill();
+  g.fillStyle='#7fc4ea';g.beginPath();g.ellipse(1102,556,92,20,0,0,7);g.fill();g.fillStyle='rgba(255,255,255,.75)';g.beginPath();g.ellipse(1102,548,56,14,0,0,7);g.fill()}
+  hills(g,520,28,'#6fb86a',3);for(let i=0;i<18;i++)pine(g,40+i*90+r()*30,540+r()*40,.8+r()*.5,i%2?'#1f6b45':'#2a8052');
+  ground(g,'#80ca6b','#5aa65a');for(let i=0;i<120;i++){g.fillStyle=['#fff','#ffd93b','#ff9ec4'][i%3];g.beginPath();g.arc(r()*W,610+r()*290,2.5+r()*2,0,7);g.fill()}})
+];
+/* ================= ZEICHNEN ================= */
+const c=$('cv').getContext('2d');
+const rr=(x,y,w,h,r)=>{c.beginPath();c.roundRect?c.roundRect(x,y,w,h,r):c.rect(x,y,w,h);c.fill()};
+const ease=t=>{const s=1.7;t-=1;return t*t*((s+1)*t+s)+1};
+const FONT='system-ui,"Trebuchet MS",sans-serif';
+function txt(s,x,y,size,col='#fff',al='center',st='#2b2340',w=800){if(al===null){al='center';st=null}c.font=`${w} ${size}px ${FONT}`;c.textAlign=al;c.textBaseline='middle';if(st){c.lineWidth=size/7;c.strokeStyle=st;c.lineJoin='round';c.strokeText(s,x,y)}c.fillStyle=col;c.fillText(s,x,y)}
+const _fill=c.fill.bind(c);
+c.lineJoin='round';
+function outlineOn(){c.fill=function(){_fill();const ss=c.strokeStyle,lw=c.lineWidth;c.strokeStyle='rgba(40,28,70,.75)';c.lineWidth=2.4;c.stroke();c.strokeStyle=ss;c.lineWidth=lw}}
+function outlineOff(){c.fill=_fill}
+const mix=(h,t,a)=>{const p=q=>[1,3,5].map(i=>parseInt(q.slice(i,i+2),16)),A=p(h),B=p(t);return'#'+A.map((v,i)=>Math.round(v+(B[i]-v)*a).toString(16).padStart(2,'0')).join('')};
+const GC={};
+const grad=(x0,x1,col)=>{const k=col+x0+x1;let g=GC[k];if(!g){g=c.createLinearGradient(x0,0,x1,0);g.addColorStop(0,mix(col,'#ffffff',.3));g.addColorStop(.55,col);g.addColorStop(1,mix(col,'#000000',.24));GC[k]=g}return g};
+const limb=(x1,y1,x2,y2,w,col)=>{c.lineCap='round';c.beginPath();c.moveTo(x1,y1);c.lineTo(x2,y2);if(S.ol){c.strokeStyle='rgba(40,28,70,.75)';c.lineWidth=w+4.8;c.stroke()}c.strokeStyle=col;c.lineWidth=w;c.stroke()};
+function star(x,y,r,rot,col,a){c.save();c.translate(x,y);c.rotate(rot);c.globalAlpha=Math.max(0,a);c.fillStyle=col;c.beginPath();for(let i=0;i<8;i++){const q=i%2?r*.35:r,an=i*Math.PI/4;c.lineTo(Math.cos(an)*q,Math.sin(an)*q)}c.closePath();c.fill();c.restore()}
+function burst(x,y,n,cols,sp=160,life=1){for(let i=0;i<n;i++){const a=Math.random()*7,v=sp*(.3+Math.random());S.parts.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v-60,l:0,m:life*(.6+Math.random()*.6),s:6+Math.random()*12,col:cols[i%cols.length],rot:Math.random()*6})}}
+const GOLD=['#ffe27a','#fff','#9fe8ff','#ffb3e6'];
+const L={
+ sword:{leg:'#4a3a6b',body:'#3b6fd4',skin:'#f2c7a0',helm:'#c9d2dc',w:'sword',shield:'#2f9e6f',pad:'#c9d2dc'},
+ archer:{leg:'#5a4630',body:'#4cae5a',skin:'#f2c7a0',hood:'#2e7d3a',w:'bow'},
+ orcAxe:{leg:'#4a5a2a',body:'#8a4a2a',skin:'#7cbf4a',w:'axe',orc:1,bare:1,wide:1.12,helm:'#7b7f8c',spike:1,pad:'#5a4630'},
+ orcBow:{leg:'#3a4a22',body:'#6b4a8a',skin:'#8ccf5a',w:'bow',orc:1,bare:1},
+ troll:{leg:'#5a6578',body:'#7d6a58',skin:'#8aa0b8',w:'club',troll:1,bare:1,wide:1.4,hs:1},
+ wizard:{leg:'#3a3a7a',body:'#5b4bd0',skin:'#f2c7a0',w:'staff',hat:'#4b3bb0',beard:1,robe:1},
+ blackKnight:{leg:'#2c2c3a',body:'#3b3b4f',skin:'#f2c7a0',w:'sword',shield:'#4a3a6b',visor:1,pad:'#2c2c3c',blade:'#aab2c8',hs:1.1,wide:1.05},
+ minotaur:{leg:'#5a3a22',body:'#8b5a3c',skin:'#a8663c',w:'axe',horns:1,bare:1,wide:1.3,pad:'#5a3a22',hs:1.1}};
+function human(o,u,bob,ap){
+ const t=u.t+u.seed,walk=u.anim==='walk',sw=walk?Math.sin(t*9):0,bw=o.wide||1,hs=o.hs||1.15,cc=o._c||(o._c={arm:o.bare?o.skin:mix(o.body,'#000000',.15),hl:mix(o.skin,'#ffffff',.45),nose:mix(o.skin,'#8b3a2a',.25)}),arm=cc.arm;
+ limb(-13*bw,-70-bob,-17*bw-sw*6,-47-bob,9*bw,arm);c.fillStyle=o.skin;c.beginPath();c.arc(-17*bw-sw*6,-44-bob,5.5*bw,0,7);c.fill();
+ for(const s of[-1,1]){const fx=s*8*bw+sw*s*15;limb(s*8*bw,-38-bob,fx,-7,11*bw,o.leg);c.fillStyle=o.boot||'#4a3426';c.beginPath();c.ellipse(fx+5,-5,11*bw,6,0,0,7);c.fill()}
+ if(o.w==='bow'){c.fillStyle='#7a5230';c.save();c.translate(-17,-70-bob);c.rotate(-.3);rr(-5,-22,10,36,3);c.fillStyle='#eee';c.fillRect(-3,-28,2,8);c.fillRect(1,-28,2,8);c.restore()}
+ if(o.robe){c.fillStyle=grad(-27,27,o.body);c.beginPath();c.moveTo(-17,-52-bob);c.lineTo(17,-52-bob);c.lineTo(28,-6);c.lineTo(-28,-6);c.closePath();c.fill()}
+ c.fillStyle=grad(-17*bw,17*bw,o.body);rr(-17*bw,-82-bob,34*bw,48,11);
+ c.fillStyle=o.belt||'#6b4423';rr(-17*bw,-50-bob,34*bw,7,3);c.fillStyle='#f6c343';rr(-4,-51-bob,8,9,2);
+ if(o.troll){c.fillStyle='#a9bccf';c.beginPath();c.ellipse(2,-64-bob,16,17,0,0,7);c.fill();c.fillStyle='#8a5a30';c.beginPath();c.moveTo(-22,-44-bob);c.lineTo(24,-44-bob);c.lineTo(16,-20-bob);c.lineTo(-14,-20-bob);c.closePath();c.fill()}
+ if(o.pad){c.fillStyle=o.pad;c.beginPath();c.ellipse(-15*bw,-78-bob,10*bw,8,0,0,7);c.ellipse(16*bw,-78-bob,10*bw,8,0,0,7);c.fill()}
+ c.save();c.translate(2,-98-bob);c.scale(hs,hs);c.translate(-2,98+bob);
+ c.fillStyle=o.skin;c.beginPath();c.arc(2,-98-bob,15,0,7);c.fill();c.fillStyle=cc.hl;c.beginPath();c.ellipse(-3,-105-bob,7,4.5,-.5,0,7);_fill();
+ if(!o.orc&&!o.horns){c.fillStyle=o.skin;c.beginPath();c.arc(-12,-97-bob,4,0,7);c.fill()}
+ c.fillStyle=cc.nose;c.beginPath();c.arc(16,-96-bob,3,0,7);c.fill();
+ if(o.hood){c.fillStyle=o.hood;c.beginPath();c.arc(2,-100-bob,17,Math.PI*.95,Math.PI*2.05);c.fill();c.fillRect(-15,-100-bob,6,16)}
+ if(o.helm){c.fillStyle=o.helm;c.beginPath();c.arc(2,-102-bob,16,Math.PI,0);c.fill();
+  if(o.spike){c.fillStyle='#d8d8e0';c.beginPath();c.moveTo(-3,-117-bob);c.lineTo(2,-136-bob);c.lineTo(7,-117-bob);c.fill()}else{c.fillStyle=o.plume||'#e8504a';c.beginPath();c.ellipse(2,-120-bob,5,11,0,0,7);c.fill()}}
+ if(o.orc){c.fillStyle='#fff';c.beginPath();c.moveTo(8,-90-bob);c.lineTo(12,-78-bob);c.lineTo(16,-91-bob);c.fill();c.fillStyle=o.skin;c.beginPath();c.moveTo(-10,-104-bob);c.lineTo(-27,-115-bob);c.lineTo(-11,-94-bob);c.fill()}
+ if(o.troll){c.fillStyle='#7b90a8';c.beginPath();c.arc(14,-95-bob,9,0,7);c.fill();c.fillStyle='#4a3a30';rr(2,-109-bob,16,5,2);
+  [-8,0,8].forEach(x=>{c.beginPath();c.moveTo(x-4,-110-bob);c.lineTo(x+2,-125-bob+Math.abs(x)*.3);c.lineTo(x+7,-110-bob);c.fill()})}
+ const bl=Math.sin(t*.8+u.seed*5)>.985?.12:1;c.fillStyle='#fff';c.beginPath();c.ellipse(9,-101-bob,4.5,4.5*bl,0,0,7);c.fill();c.fillStyle='#222';c.beginPath();c.ellipse(10.5,-101-bob,2.3,2.3*bl,0,0,7);c.fill();
+ c.strokeStyle='#5a2a2a';c.lineWidth=2;c.beginPath();c.arc(7,-92-bob,5,.2,2.4);c.stroke();
+ if(o.beard){c.fillStyle='#fff';c.beginPath();c.moveTo(-6,-90-bob);c.lineTo(10,-84-bob);c.lineTo(2,-60-bob);c.fill()}
+ if(o.hat){c.fillStyle=o.hat;c.beginPath();c.moveTo(-20,-108-bob);c.lineTo(6,-156-bob);c.lineTo(26,-108-bob);c.fill();c.fillStyle='#f6c343';rr(-22,-112-bob,50,7,3);c.fillStyle='#fff';c.beginPath();c.arc(8,-130-bob,3.5,0,7);_fill()}
+ if(o.horns){c.fillStyle='#fff';c.beginPath();c.moveTo(-8,-108-bob);c.quadraticCurveTo(-28,-120-bob,-18,-138-bob);c.lineTo(-3,-110-bob);c.fill();c.beginPath();c.moveTo(12,-108-bob);c.quadraticCurveTo(32,-120-bob,26,-140-bob);c.lineTo(8,-110-bob);c.fill();c.fillStyle='#e8a0a0';c.beginPath();c.ellipse(14,-90-bob,11,8,0,0,7);c.fill();c.strokeStyle='#d4af37';c.lineWidth=2.5;c.beginPath();c.arc(20,-83-bob,4,0,Math.PI);c.stroke()}
+ if(o.visor){c.fillStyle='#2c2c3c';c.beginPath();c.arc(2,-98-bob,16,0,7);c.fill();c.fillStyle='#ffd93b';rr(2,-103-bob,15,4,2);c.fillStyle='#9b59ff';c.beginPath();c.ellipse(2,-120-bob,5,11,0,0,7);c.fill()}
+ c.restore();
+ if(o.shield){c.fillStyle=o.shield;c.beginPath();c.ellipse(20*bw,-52-bob,13,20,0,0,7);c.fill();c.fillStyle='#f6c343';c.beginPath();c.arc(20*bw,-52-bob,5,0,7);c.fill()}
+ c.save();c.translate(o.w==='staff'?30:12*bw,(o.w==='staff'?-48:-66)-bob);
+ const ov=o.w==='staff'?(-1.35+(ap>0?Math.sin(ap*Math.PI)*.7:Math.sin(t*2)*.05)):ap>0?(u.var?-2.3+ap*3.5:-.3+Math.sin(ap*Math.PI)*1.7):-.9+Math.sin(t*2)*.05;
+ if(o.w==='bow'){limb(0,0,18,0,9*bw,arm);const pull=ap>0&&ap<.5?ap*2:0,sx=14+32*Math.cos(1.2)-pull*20;c.strokeStyle='#7a5230';c.lineWidth=5;c.beginPath();c.arc(14,0,32,-1.2,1.2);c.stroke();c.strokeStyle='#eee';c.lineWidth=2;c.beginPath();c.moveTo(14+32*Math.cos(1.2),-32*Math.sin(1.2));c.lineTo(sx,0);c.lineTo(14+32*Math.cos(1.2),32*Math.sin(1.2));c.stroke();
+  if(pull>0){c.strokeStyle='#caa';c.lineWidth=3;c.beginPath();c.moveTo(sx,0);c.lineTo(sx+44,0);c.stroke()}
+  c.fillStyle=o.skin;c.beginPath();c.arc(17,0,5.5*bw,0,7);c.fill()}
+ else{c.rotate(ov);limb(0,0,16,0,9*bw,arm);
+  if(o.w==='sword'){c.fillStyle='#f6c343';rr(11,-11,6,22,2);c.fillStyle=o.blade||'#eef3f9';c.beginPath();c.moveTo(17,-5);c.lineTo(62,-5);c.lineTo(75,0);c.lineTo(62,5);c.lineTo(17,5);c.closePath();c.fill();c.strokeStyle='rgba(255,255,255,.85)';c.lineWidth=1.6;c.beginPath();c.moveTo(21,-1.5);c.lineTo(66,-1.5);c.stroke()}
+  if(o.w==='axe'){limb(10,0,48,0,7,'#6b4423');c.fillStyle='#aab0bb';c.beginPath();c.moveTo(38,-3);c.lineTo(48,-26);c.lineTo(63,-30);c.lineTo(63,30);c.lineTo(48,26);c.lineTo(38,3);c.closePath();c.fill();c.strokeStyle='rgba(255,255,255,.8)';c.lineWidth=2;c.beginPath();c.moveTo(61,-24);c.lineTo(61,24);c.stroke()}
+  if(o.w==='club'){limb(8,0,50,0,12,'#6b4423');c.fillStyle='#e6dfc8';[-1.2,-.4,.4,1.2].forEach(a=>{c.beginPath();c.moveTo(58+Math.cos(a-.2)*18,Math.sin(a-.2)*13);c.lineTo(58+Math.cos(a)*29,Math.sin(a)*23);c.lineTo(58+Math.cos(a+.2)*18,Math.sin(a+.2)*13);c.fill()});c.fillStyle='#6b4423';c.beginPath();c.ellipse(58,0,20,15,0,0,7);c.fill();c.fillStyle='#8a5a30';c.beginPath();c.arc(62,-6,4,0,7);_fill()}
+  if(o.w==='staff'){limb(-14,0,80,0,7,'#6b4423');const r=10+(ap>0?Math.sin(ap*Math.PI)*12:Math.sin(t*4)*1.5);c.fillStyle='rgba(180,140,255,.45)';c.beginPath();c.arc(88,0,r+8,0,7);_fill();c.fillStyle='#b58cff';c.beginPath();c.arc(88,0,r,0,7);c.fill();c.fillStyle='#fff';c.beginPath();c.arc(86,-3,r*.35,0,7);_fill()}
+  c.fillStyle=o.skin;c.beginPath();c.arc(16,0,5.5*bw,0,7);c.fill()}
+ c.restore()}
+function knight(u,bob,ap){
+ const t=u.t+u.seed,mv=u.anim==='walk',f=mv?13:3;c.lineCap='round';c.strokeStyle='#6b4423';c.lineWidth=9;
+ [[-34,0],[-24,1],[26,2],[36,3]].forEach(([x,i])=>{const a=Math.sin(t*f+i*1.6)*(mv?.7:.08);{const ex=x+Math.sin(a)*28,ey=-4-(mv&&Math.cos(t*f+i*1.6)>0?12:0);limb(x,-48-bob,ex,ey,9,'#6b4423');c.fillStyle='#2a1a10';c.beginPath();c.ellipse(ex+2,ey+1,7,5,0,0,7);c.fill()}});
+ c.fillStyle='#8b5a2b';c.beginPath();c.ellipse(0,-62-bob,50,24,0,0,7);c.fill();
+ c.beginPath();c.moveTo(34,-74-bob);c.lineTo(58,-112-bob);c.lineTo(80,-100-bob);c.lineTo(60,-64-bob);c.fill();c.beginPath();c.ellipse(77,-98-bob,19,11,.5,0,7);c.fill();c.fillStyle='#8b5a2b';c.beginPath();c.moveTo(64,-108-bob);c.lineTo(68,-126-bob);c.lineTo(76,-108-bob);c.fill();c.fillStyle='#e6a0a0';c.beginPath();c.ellipse(92,-93-bob,6,4,.5,0,7);_fill();
+ c.fillStyle='#3a2616';c.beginPath();c.ellipse(52,-104-bob,8,16,.6,0,7);c.fill();c.strokeStyle='#3a2616';c.lineWidth=10;c.beginPath();c.moveTo(-48,-70-bob);c.quadraticCurveTo(-72,-60-bob,-66+Math.sin(t*5)*6,-30-bob);c.stroke();
+ c.fillStyle='#fff';c.beginPath();c.arc(78,-102-bob,3.5,0,7);c.fill();c.fillStyle='#222';c.beginPath();c.arc(79,-102-bob,1.8,0,7);c.fill();
+ c.fillStyle='#c0392b';rr(-16,-82-bob,32,12,5);
+ const rb=bob*1.4;c.fillStyle='#e8504a';c.beginPath();c.moveTo(-10,-120-rb);c.lineTo(-38,-84-rb);c.lineTo(-8,-84-rb);c.fill();
+ c.fillStyle='#b8c4d2';rr(-14,-122-rb,28,44,8);c.fillStyle='#f2c7a0';c.beginPath();c.arc(2,-134-rb,12,0,7);c.fill();
+ c.fillStyle='#c9d2dc';c.beginPath();c.arc(2,-137-rb,15,Math.PI*.9,Math.PI*2.1);c.fill();c.fillStyle='#e8504a';c.beginPath();c.ellipse(-8,-152-rb,6,11,-.5,0,7);c.fill();
+ c.fillStyle='#222';c.beginPath();c.arc(9,-134-rb,2.2,0,7);c.fill();
+ limb(4,-112-rb,12,-102-rb,9,'#8f9bab');c.save();c.translate(10,-102-rb);c.rotate(-.12+(ap>0?Math.sin(ap*Math.PI)*.25:0));c.strokeStyle='#8a6a3a';c.lineWidth=6;c.beginPath();c.moveTo(-20,0);c.lineTo(96,0);c.stroke();c.fillStyle='#e8eef5';c.beginPath();c.moveTo(96,-6);c.lineTo(122,0);c.lineTo(96,6);c.fill();c.fillStyle='#e8504a';c.beginPath();c.moveTo(78,0);c.lineTo(58,-14+Math.sin(t*8)*3);c.lineTo(58,10);c.fill();c.restore();c.fillStyle='#f2c7a0';c.beginPath();c.arc(12,-102-rb,5.5,0,7);c.fill()}
+function unicorn(u,bob,ap){
+ const t=u.t+u.seed,mv=u.anim==='walk',f=mv?13:3;c.save();c.rotate(-Math.sin(ap*Math.PI)*.15);c.lineCap='round';
+ [[-34,0],[-24,1],[26,2],[36,3]].forEach(([x,i])=>{const a=Math.sin(t*f+i*1.6)*(mv?.7:.08),ex=x+Math.sin(a)*28,ey=-4-(mv&&Math.cos(t*f+i*1.6)>0?12:0);limb(x,-48-bob,ex,ey,10,'#f1ecfa');c.fillStyle='#f6c343';c.beginPath();c.ellipse(ex+2,ey+1,7,5,0,0,7);c.fill()});
+ const R=PCOL.rainbow;
+ for(const pass of[0,1])R.forEach((col,i)=>{c.strokeStyle=pass?col:'rgba(40,28,70,.75)';c.lineWidth=pass?7:12;
+  c.beginPath();c.moveTo(-46,-72-bob+i*3);c.quadraticCurveTo(-76-i*3,-62-bob,-70-i*4+Math.sin(t*5+i)*6,-26-bob+i*4);c.stroke();
+  c.beginPath();c.moveTo(54,-114-bob+i*2);c.quadraticCurveTo(34-i*3,-104-bob+i*5,24-i*4+Math.sin(t*5+i)*3,-70-bob+i*5);c.stroke()});
+ limb(38,-66-bob,68,-106-bob,28,'#f6f2fc');c.fillStyle=grad(-50,50,'#f6f2fc');c.beginPath();c.ellipse(0,-62-bob,50,25,0,0,7);c.fill();c.fillStyle='#f6f2fc';
+ c.beginPath();c.ellipse(78,-102-bob,22,13,.5,0,7);c.fill();
+ c.fillStyle='#ffd1e8';c.beginPath();c.ellipse(93,-93-bob,9,7,.5,0,7);c.fill();
+ c.fillStyle='#f6f2fc';c.beginPath();c.moveTo(66,-112-bob);c.lineTo(68,-132-bob);c.lineTo(78,-112-bob);c.fill();
+ c.fillStyle='#f6c343';c.beginPath();c.moveTo(80,-112-bob);c.lineTo(100,-162-bob);c.lineTo(92,-108-bob);c.closePath();c.fill();
+ c.strokeStyle='rgba(180,110,20,.6)';c.lineWidth=2;for(let q=0;q<3;q++){c.beginPath();c.moveTo(84+q*3,-120-bob-q*14);c.lineTo(94+q*2,-116-bob-q*14);c.stroke()}
+ if(ap>0){c.fillStyle='rgba(255,255,200,.7)';c.beginPath();c.arc(100,-162-bob,8+Math.sin(ap*Math.PI)*16,0,7);_fill()}
+ c.fillStyle='#fff';c.beginPath();c.ellipse(83,-107-bob,5.5,6,0,0,7);c.fill();c.fillStyle='#6a3fa0';c.beginPath();c.ellipse(84.5,-107-bob,3,4,0,0,7);c.fill();c.fillStyle='#fff';c.beginPath();c.arc(85.5,-109-bob,1.3,0,7);_fill();
+ c.strokeStyle='#3a2860';c.lineWidth=2;c.beginPath();c.moveTo(79,-111-bob);c.lineTo(75,-114-bob);c.moveTo(82,-113-bob);c.lineTo(80,-117-bob);c.stroke();
+ c.fillStyle='rgba(255,120,170,.55)';c.beginPath();c.arc(76,-96-bob,5,0,7);_fill();
+ star(-8,-62-bob,9,0,'#f6c343',1);c.restore()}
+function hydra(u,bob,ap){
+ const t=u.t+u.seed;c.lineCap='round';
+ c.strokeStyle='#2f8f7a';c.lineWidth=22;c.beginPath();c.moveTo(-34,-30);c.bezierCurveTo(-84,-24,-104,-64,-132+Math.sin(t*3)*8,-42);c.stroke();
+ c.fillStyle='#2f8f7a';c.beginPath();c.ellipse(-26,-5,17,10,0,0,7);c.ellipse(30,-5,17,10,0,0,7);c.fill();
+ c.fillStyle='#3aa88c';c.beginPath();c.ellipse(0,-46-bob,62,38,0,0,7);c.fill();c.fillStyle='#d9f2a6';c.beginPath();c.ellipse(8,-34-bob,42,20,0,0,7);c.fill();c.fillStyle='rgba(30,100,85,.4)';c.beginPath();[[-30,-60],[-12,-70],[20,-68],[40,-52],[-44,-44]].forEach(([x,y])=>{c.moveTo(x+6,y-bob);c.arc(x,y-bob,6,0,7)});_fill();
+ [0,1,2].forEach(i=>{
+  const bx=-26+i*28,lean=i===1?Math.sin(ap*Math.PI)*46:0,hx=bx+16+i*6+Math.sin(t*2.2+i*2.1)*12+lean,hy=-150-(i===1?26:0)-bob+Math.cos(t*2+i)*5;
+  c.strokeStyle='#3aa88c';c.lineWidth=20;c.beginPath();c.moveTo(bx,-72-bob);c.quadraticCurveTo(bx-12,-110-bob,hx,hy);c.stroke();
+  c.fillStyle='#4cc3a0';c.beginPath();c.ellipse(hx,hy,22,16,.15,0,7);c.ellipse(hx+17,hy+4,14,9,.15,0,7);c.fill();c.strokeStyle='#e8504a';c.lineWidth=3;c.beginPath();c.moveTo(hx+28,hy+8);c.lineTo(hx+38,hy+10+Math.sin(t*6+i)*3);c.stroke();c.fillStyle='rgba(30,100,85,.5)';c.beginPath();c.arc(hx-4,hy+4,3,0,7);c.arc(hx+4,hy+9,2.4,0,7);_fill();
+  c.fillStyle='#f6c343';c.beginPath();c.moveTo(hx-12,hy-12);c.lineTo(hx-6,hy-30);c.lineTo(hx+2,hy-14);c.fill();
+  c.fillStyle='#fff';c.beginPath();c.arc(hx+6,hy-5,6,0,7);c.fill();c.fillStyle='#222';c.beginPath();c.arc(hx+8,hy-5,3,0,7);c.fill();
+  c.strokeStyle='#1d6a58';c.lineWidth=2.5;c.beginPath();c.arc(hx+18,hy+4,7,.2,1.9);c.stroke();
+  if(i===1&&ap>.25&&ap<.85){const q=(ap-.25)/.6;for(let j=0;j<6;j++){c.fillStyle=j%2?'#9fe8ff':'#6ab7ff';c.globalAlpha=.85;c.beginPath();c.arc(hx+34+j*22*q,hy+8+Math.sin(j*2+t*18)*5,(5+j)*q,0,7);_fill()}c.globalAlpha=1}})}
+function dragon(u,bob,ap){
+ const t=u.t+u.seed,fl=Math.sin(t*(u.anim==='idle'&&ap<=0?5:9));c.translate(0,-130+Math.sin(t*2)*5);c.lineCap='round';
+ const wing=(dx,col)=>{c.save();c.translate(dx,-24);c.rotate(fl*.5-.2);c.fillStyle=col;c.beginPath();c.moveTo(0,0);c.quadraticCurveTo(-30,-95,-96,-105);c.lineTo(-74,-62);c.lineTo(-104,-50);c.lineTo(-64,-30);c.lineTo(-74,-4);c.closePath();c.fill();c.strokeStyle='rgba(40,20,90,.5)';c.lineWidth=2;c.beginPath();c.moveTo(0,0);c.lineTo(-96,-105);c.moveTo(0,0);c.lineTo(-104,-50);c.moveTo(0,0);c.lineTo(-74,-4);c.stroke();c.restore()};
+ wing(-14,'#6c4ab0');c.strokeStyle='#4caf6a';c.lineWidth=20;c.beginPath();c.moveTo(-44,6);c.bezierCurveTo(-80,-20,-100,40,-124,18);c.stroke();c.fillStyle='#f6c343';c.beginPath();c.moveTo(-124,6);c.lineTo(-146,18);c.lineTo(-122,32);c.fill();
+ c.fillStyle='#3e9a5c';c.beginPath();c.ellipse(-22,34,13,18,0,0,7);c.ellipse(26,34,13,18,0,0,7);c.fill();
+ c.fillStyle='#4caf6a';c.beginPath();c.ellipse(0,0,58,35,0,0,7);c.fill();c.fillStyle='#ffe08a';c.beginPath();c.ellipse(8,14,42,20,0,0,7);c.fill();c.strokeStyle='rgba(190,130,40,.5)';c.lineWidth=2;for(let q=-1;q<=2;q++){c.beginPath();c.moveTo(-26,9+q*7);c.quadraticCurveTo(8,17+q*7,42,9+q*7);c.stroke()}
+ c.fillStyle='#f6c343';for(let q=0;q<5;q++){const x=-38+q*19,y=-35*Math.sqrt(Math.max(0,1-(x/58)**2));c.beginPath();c.moveTo(x-7,y+3);c.lineTo(x,y-14);c.lineTo(x+7,y+3);c.fill()}
+ c.strokeStyle='#4caf6a';c.lineWidth=28;c.beginPath();c.moveTo(40,-10);c.lineTo(66,-46);c.stroke();
+ c.fillStyle='#4caf6a';c.beginPath();c.ellipse(78,-54,25,19,.2,0,7);c.ellipse(98,-48,17,12,.2,0,7);c.fill();
+ c.fillStyle='#f6c343';c.beginPath();c.moveTo(66,-68);c.lineTo(58,-92);c.lineTo(78,-70);c.moveTo(82,-70);c.lineTo(82,-94);c.lineTo(94,-66);c.fill();
+ c.fillStyle='#fff';c.beginPath();c.arc(80,-60,6,0,7);c.fill();c.fillStyle='#222';c.beginPath();c.arc(82,-60,3,0,7);c.fill();c.fillStyle='rgba(255,120,150,.5)';c.beginPath();c.arc(72,-46,6,0,7);c.fill();
+ c.strokeStyle='#2a6a40';c.lineWidth=2.5;c.beginPath();c.arc(100,-46,8,.3,1.9);c.stroke();
+ wing(6,'#8a6ad0');
+ if(ap>.2&&ap<.9){const q=(ap-.2)/.7;for(let i=0;i<7;i++){const x=112+i*26*q,y=-48+Math.sin(i+t*20)*5*q,r=(6+i*4)*q;c.fillStyle=i<3?'#fff2a0':i<5?'#ffb43b':'#ff7a3b';c.globalAlpha=.85;c.beginPath();c.arc(x,y,r,0,7);_fill()}c.globalAlpha=1}}
+function drawUnit(u){
+ const k=u.k;if(u.app<=0)return;
+ if(u.app<1){const gb=c.createLinearGradient(0,u.y-400,0,u.y);gb.addColorStop(0,'rgba(255,245,170,0)');gb.addColorStop(1,'rgba(255,245,170,'+(1-u.app)*.6+')');c.fillStyle=gb;c.beginPath();c.moveTo(u.x-30,u.y-400);c.lineTo(u.x+30,u.y-400);c.lineTo(u.x+75,u.y);c.lineTo(u.x-75,u.y);c.fill()}const dir=u.side==='me'?1:-1;let a=1,es=1,oy=0;
+ if(u.def>=0){a=Math.max(0,1-u.def/.7);es=1+u.def*.3;oy=-u.def*50}
+ if(u.app<1)es*=Math.max(.01,ease(u.app));
+ const ap=u.atk,lunge=(k.ranged||ap<=0)?0:Math.sin(ap*Math.PI)*38*dir,shake=u.hit>0?Math.sin(u.hit*80)*4:0;
+ c.save();c.translate(u.x+lunge+shake,u.y);c.globalAlpha=.22*a;c.fillStyle='#000';c.beginPath();c.ellipse(0,0,(k.fly?30:38)*k.sc,10*k.sc,0,0,7);c.fill();
+ c.globalAlpha=a*(u.hit>0?.7+.3*Math.sin(u.hit*60):1);c.translate(0,oy);c.scale(dir*k.sc*es,k.sc*es);
+ const walk=u.anim==='walk',t=u.t+u.seed,bob=walk?Math.abs(Math.sin(t*(k.mount?13:9)))*(k.mount?8:5):(S.set.anim?Math.sin(t*2.2)*2.5:0);
+ if(S.ol)outlineOn();try{if(u.type==='knight')knight(u,bob,ap);else if(u.type==='dragon')dragon(u,bob,ap);else if(u.type==='unicorn')unicorn(u,bob,ap);else if(u.type==='hydra')hydra(u,bob,ap);else human(L[u.type],u,bob,ap)}finally{outlineOff()}
+ c.restore();
+ if(S.phase==='battle'&&u.def<0&&u.hp<u.max){c.fillStyle='#0008';rr(u.x-27,u.y-k.top*.9-8,54,9,4);c.fillStyle='#5fd08a';rr(u.x-26,u.y-k.top*.9-7,52*u.hp/u.max,7,3)}}
+function drawBattleFx(){
+ for(const p of S.proj){c.save();c.translate(p.x,p.y);c.rotate(p.a);if(p.kind==='fire'){c.fillStyle='#ffb43b';c.beginPath();c.arc(0,0,16,0,7);c.fill();c.fillStyle='#fff2a0';c.beginPath();c.arc(2,0,9,0,7);c.fill()}
+  else if(p.kind==='rainbow'){PCOL.rainbow.forEach((col,i)=>{c.fillStyle=col;c.beginPath();c.arc(-i*9,Math.sin(S.t*20+i)*3,10-i,0,7);c.fill()});star(0,0,16,S.t*6,'#fff',1)}
+  else if(p.kind==='bolt'){c.fillStyle='rgba(180,140,255,.5)';c.beginPath();c.arc(0,0,20,0,7);c.fill();c.fillStyle='#b58cff';c.beginPath();c.arc(0,0,12,0,7);c.fill();star(0,0,16,S.t*8,'#fff',1)}
+  else if(p.kind==='water'){c.fillStyle='#6ab7ff';c.beginPath();c.arc(0,0,15,0,7);c.fill();c.fillStyle='#d6f3ff';c.beginPath();c.arc(-4,-4,6,0,7);c.fill()}
+  else{c.strokeStyle='#8a6a3a';c.lineWidth=3;c.beginPath();c.moveTo(-22,0);c.lineTo(8,0);c.stroke();c.fillStyle='#ddd';c.beginPath();c.moveTo(8,-5);c.lineTo(18,0);c.lineTo(8,5);c.fill();c.fillStyle='#e8504a';c.fillRect(-24,-4,8,8)}c.restore()}
+ for(const f of S.fx){const q=f.l/f.m;c.globalAlpha=1-q;c.strokeStyle='#ffb43b';c.lineWidth=10;c.beginPath();c.ellipse(f.x,f.y,f.r*q,f.r*q*.4,0,0,7);c.stroke();c.globalAlpha=1}
+ for(const p of S.parts){const q=p.l/p.m;star(p.x,p.y,p.s*(1-q*.4),p.rot+p.l*3,p.col,1-q)}c.globalAlpha=1}
+const VIG=mk(g=>{const q=g.createRadialGradient(800,450,380,800,450,980);q.addColorStop(0,'rgba(0,0,0,0)');q.addColorStop(1,'rgba(10,5,40,.38)');g.fillStyle=q;g.fillRect(0,0,W,H)});
+const TUFTS=(()=>{const r=rng(5),a=[];for(let i=0;i<90;i++)a.push([r()*W,615+r()*270,r()]);return a})();
+function ambient(){
+ if(!S.set.anim)return;const t=S.t,b=S.set.bg;
+ if(b!==1){c.lineCap='round';
+  for(const[x,y,q]of TUFTS){const z=.7+(y-600)/260*.9,w=Math.sin(t*1.6+x*.012)*7*z;c.strokeStyle=q>.5?'#3f9e45':'#2f8a3a';c.lineWidth=3*z;
+   for(let k=-1;k<=1;k++){c.beginPath();c.moveTo(x+k*5*z,y);c.quadraticCurveTo(x+k*6*z,y-12*z,x+k*8*z+w,y-22*z*(1+q*.3));c.stroke()}}}
+ if(b===0){c.fillStyle='rgba(255,252,200,'+(.05+.02*Math.sin(t))+')';for(let i=0;i<4;i++){c.beginPath();c.moveTo(1300,60);c.lineTo(900+i*170,H);c.lineTo(1000+i*170,H);c.fill()}
+  for(let i=0;i<4;i++){const x=(260+i*330+Math.sin(t*.5+i)*140+t*(14+i*3))%1700-50,y=470+i*55+Math.sin(t*1.7+i*2)*35,f=Math.abs(Math.sin(t*10+i*2));
+   c.fillStyle=['#ff9ec4','#ffd93b','#9fe8ff','#c9a0ff'][i];for(const sd of[-1,1]){c.beginPath();c.ellipse(x+sd*7*f,y,8*f+1,10,sd*.4,0,7);c.fill()}c.fillStyle='#4a3a6b';c.fillRect(x-1,y-6,2,12)}}
+ if(b===1){c.save();c.translate(800,540);c.scale(.75,.75);c.translate(-800,-540);[[647,172],[953,172],[800,180]].forEach(([x,y],i)=>{c.fillStyle=i===2?'#4a7fc4':'#c0504d';c.beginPath();c.moveTo(x+2,y);c.quadraticCurveTo(x+18,y+4+Math.sin(t*5+i)*5,x+34,y+11+Math.sin(t*5+i+1)*3);c.quadraticCurveTo(x+18,y+18+Math.sin(t*5+i)*4,x+2,y+22);c.fill()});c.restore();
+  for(let i=0;i<26;i++){const k=(t*.06+i*.0377)%1,x=(i*131+Math.sin(t*.7+i)*40)%1600,y=880-k*720;c.globalAlpha=Math.sin(k*Math.PI)*.8;c.fillStyle=i%3?'#ffb43b':'#fff2a0';c.beginPath();c.arc(x,y,2+i%3,0,7);c.fill()}c.globalAlpha=1}
+ if(b===2){c.strokeStyle='#3a4660';c.lineWidth=3;c.lineCap='round';
+  for(let i=0;i<4;i++){const x=(t*30+i*420)%1800-100,y=200+i*45+Math.sin(t+i)*14,f=Math.sin(t*8+i)*7;c.beginPath();c.moveTo(x-14,y+f);c.quadraticCurveTo(x-6,y-6,x,y);c.quadraticCurveTo(x+6,y-6,x+14,y+f);c.stroke()}
+  c.fillStyle='rgba(255,255,255,.7)';for(let i=0;i<7;i++){const y=352+((t*140+i*31)%190);c.fillRect(1089+i*5+(y-352)*.03,y,2.5,22)}
+  c.fillStyle='rgba(255,255,255,.18)';for(let i=0;i<3;i++){c.beginPath();c.ellipse(((t*10+i*600)%2000)-200,560+i*14,260,26,0,0,7);c.fill()}}}
+function draw(){
+ c.drawImage(BG[S.set.bg],0,0);
+ if(S.set.anim){const o=(S.t*8)%1800;c.globalAlpha=.55;c.fillStyle='#fff';for(let i=0;i<3;i++){const x=((i*620+o)%1900)-150;c.beginPath();c.ellipse(x,70+i*55,90,22,0,0,7);c.fill()}c.globalAlpha=1}
+ S.ol=S.units.length+S.foes.length<=18&&!S.slow;ambient();const all=[...S.units,...S.foes].sort((a,b)=>a.y-b.y);all.forEach(drawUnit);drawBattleFx();c.drawImage(VIG,0,0);hud();
+ for(const b of S.banners){const q=b.l/b.m,a=q<.1?q*10:q>.8?(1-q)*5:1;c.globalAlpha=Math.max(0,a);c.shadowColor='#ffd93b';c.shadowBlur=28;txt(b.t,800,380-q*30,84,'#ffe27a');c.shadowBlur=0;if(b.s)txt(b.s,800,455,40);c.globalAlpha=1}
+ if(S.phase==='result')resultCard();
+ if(S.phase==='ready'&&!S.autoT)ready()}
+function pill(x,y,w,h,col){c.fillStyle=col;rr(x,y,w,h,h/2)}
+function hud(){
+ const p=S.phase;txt(fmt(S.calm),800,115,128);txt('Minuten Ruhezeit',800,190,36,'#ffe27a');
+ if(p==='idle'||p==='calm'){const n=CFG.milestones.find(m=>m.t>S.calm);const msg=n?`Noch ${fmtS(n.t-S.calm)} Minuten bis zum ${U[n.u].dat}!`:'Alle Einheiten sind da – eure Armee ist komplett!';c.font=`800 38px ${FONT}`;const pw=c.measureText(msg).width+64;pill(800-pw/2,225,pw,62,'#2b2340cc');
+  txt(msg,800,256,38,'#fff',null)}
+ // Lautstärke: dBFS-Anzeige mit sichtbarer Grenzmarke.
+ pill(30,24,420,112,'#2b2340dd');txt('Lautstärke',50,44,24,'#fff','left',null);
+ c.fillStyle='#fff3';rr(48,68,344,30,15);
+ if(S.mic.on){
+  const levelPos=Math.max(0,Math.min(1,(S.disp+90)/70));
+  const thresholdPos=Math.max(0,Math.min(1,(effThr()+90)/70));
+  const loud=S.mic.calibrated&&S.disp>effThr();
+  const gr=c.createLinearGradient(48,0,392,0);gr.addColorStop(0,'#5fd08a');gr.addColorStop(.55,'#ffd93b');gr.addColorStop(1,'#ff7a5a');
+  c.fillStyle=gr;rr(48,68,Math.max(5,344*levelPos),30,15);
+  c.fillStyle='#fff';c.fillRect(48+344*thresholdPos-2,62,4,42);
+  txt(`${Math.round(S.disp)} dBFS`,392,44,22,'#fff','right',null);
+  txt(loud?'ZU LAUT':'LEISE',392,117,18,loud?'#ff9a7a':'#9fe8b0','right',null);
+ }else txt('Mikrofon aus',220,86,24,'#fff',null);
+ txt(S.micMsg,30,158,17,'#fff','left','#2b2340',700);if(S.set.diag)diagPanel();
+ // Status
+ let st='',col='#5fd08a';
+ if(S.cal){st=`Kalibrierung: noch ${Math.ceil(CFG.mic.calibSecs-S.cal.t)} s – bitte ruhig sein`;col='#6ab7ff'}
+ else if(p==='idle')st=S.mic.on&&!S.mic.calibrated?'Bitte zuerst kalibrieren!':'Bereit – startet die Ruhephase!';
+ else if(p==='calm'){if(S.mic.on){if(!S.mic.calibrated){st='Mikrofon noch nicht kalibriert';col='#ffb347'}else if(S.tr.paused){st='ZU LAUT – RUHEZEIT PAUSIERT';col='#ff8a65'}else st=S.tr.loud>.15?'Geräusch erkannt – kurz abwarten …':'Leise – Ruhezeit läuft!'}else{st=S.manualRun?'Manueller Modus – Ruhe läuft':'Manueller Modus – pausiert';if(!S.manualRun)col='#ffb347'}}
+ else if(p==='ready')st='Ruhephase beendet – bereit zum Kampf!';else if(p==='battle')st='Die Schlacht läuft!';else st='Tolle Runde!';
+ c.font=`800 28px ${FONT}`;const w=c.measureText(st).width+50;pill(1570-w,36,w,56,col);txt(st,1570-w/2,64,28,'#12301e',null);
+ if(S.set.debug)txt('DEBUG ×'+CFG.debugMult,1570,115,28,'#ffb347','right');
+ if(p!=='battle'&&p!=='result'){const o=overview(),r=o.m?o.e/o.m:0;txt(S.set.bal==='auto'?'Die Gegner passen sich eurer Armee an.':`Gegnerstärke ${Math.round(o.e)} · eure Armee ${Math.round(o.m)}`,800,880,24,'#fff','center','#2b2340',700)}}
+function ready(){const o=overview(),r=o.m?o.e/o.m:9;if(S.set.bal==='manual'&&(r>1.5||r<.5))txt(r>1.5?'Hinweis: Die Gegner sind deutlich stärker – euer Mut zählt trotzdem!':'Hinweis: Dieser Kampf wird sehr leicht.',800,330,34,'#fff')}
+function resultCard(){
+ c.fillStyle='#fff8e8f2';rr(250,300,1100,470,40);const n=S.unlocked.length,w=S.result.win;
+ txt(S.result.draw?'Was für ein ausgeglichener Kampf!':w?'Großartig! Gemeinsam habt ihr eure Armee zum Sieg geführt!':'Eine spannende Schlacht! Eure Armee hat tapfer gekämpft!',800,370,44,'#2b2340','center',null);
+ const best=n?U[S.unlocked[n-1]].acc:null;
+ txt(best?`Ihr habt gemeinsam ${fmtLong(S.calm)} Ruhe geschafft und ${best} freigeschaltet – ein toller Erfolg!`:`Ihr habt gemeinsam ${fmtLong(S.calm)} Ruhe geschafft – das ist ein guter Anfang!`,800,470,32,'#4a3a6b','center',null,700);
+ txt(['Gemeinsam seid ihr stärker!','Eure Ruhe hat eure Armee wachsen lassen!','Beim nächsten Mal wird eure Armee noch stärker!'][S.result.m],800,550,36,'#c06a00','center',null);
+ if(n)txt('Freigeschaltet: '+S.unlocked.map(u=>U[u].n).join(', '),800,620,26,'#4a3a6b','center',null,700);
+ for(let i=0;i<5;i++)star(560+i*120,700,30+Math.sin(S.t*3+i)*4,S.t+i,'#f6b93b',1);c.globalAlpha=1}
+/* ================= KAMPF ================= */
+const alive=l=>l.some(u=>u.def<0&&u.hp>0);
+function pickTarget(u,al){let best=null,bs=1e9;for(const e of al){let s=Math.hypot(e.x-u.x,e.y-u.y);
+  if(u.k.charge&&e.k.ranged)s-=150;if(u.k.aoe)s-=al.filter(o=>Math.hypot(o.x-e.x,o.y-e.y)<u.k.aoe).length*45;if(s<bs){bs=s;best=e}}return best}
+function hurt(t,dmg){if(t.def>=0)return;const d=Math.max(1,Math.round(dmg-t.k.arm));t.hp-=d;t.hit=.3;burst(t.x,t.y-70,5,['#fff','#ffe27a'],110,.5);beep(160,.08,'triangle',.05);
+ if(t.hp<=0){t.def=0;burst(t.x,t.y-80,34,GOLD,200,1.3);beep(900,.25,'sine',.04);beep(1300,.3,'sine',.03,.08)}}
+function strike(u){const k=u.k,tg=u.tg;if(!tg||tg.def>=0)return;
+ if(k.ranged){const sx=u.x+(u.side==='me'?1:-1)*45*k.sc,sy=u.y-(k.sy||(k.fly?185:75));S.proj.push({x:sx,y:sy,tg,sp:k.arrow,dmg:k.dmg,kind:k.pk||(k.aoe?'fire':'arrow'),aoe:k.aoe,side:u.side,a:0,src:u});beep(k.fly?200:600,.15,'sawtooth',.03)}
+ else{let m=1;if(k.charge&&!u.charged){u.charged=true;m=k.charge;burst(tg.x,tg.y-70,18,GOLD,220,.9)}hurt(tg,k.dmg*m)}}
+function battleStep(dt){
+ S.bt+=dt;const go=S.bt>2;const all=[...S.units,...S.foes];
+ for(const u of all){if(u.def>=0){u.def+=dt;continue}u.t+=dt;u.hit=Math.max(0,u.hit-dt);u.cd-=dt;
+  const al=(u.side==='me'?S.foes:S.units).filter(e=>e.def<0);if(!al.length){u.anim='idle';continue}
+  if(!u.tg||u.tg.def>=0||(u.rt-=dt)<0){u.tg=pickTarget(u,al);u.rt=.7}
+  const k=u.k,tg=u.tg,dx=tg.x-u.x,dy=tg.y-u.y,d=Math.hypot(dx,dy)||1,R=k.rng*TILE+(k.ranged?0:24);
+  if(u.atk>0){u.atk+=dt/k.dur;if(!u.did&&u.atk>=.5){u.did=true;strike(u)}if(u.atk>=1){u.atk=0;u.did=false}u.anim='idle';continue}
+  if(!go){if(u.tx!==undefined){const q=Math.min(1,dt*3);u.x+=(u.tx-u.x)*q;u.y+=(u.ty-u.y)*q;u.anim=Math.hypot(u.tx-u.x,u.ty-u.y)>6?'walk':'idle'}else u.anim='idle';continue}
+  if(d<=R){u.anim='idle';if(u.cd<=0){u.atk=.001;u.did=false;u.cd=k.cd;u.var^=1}}
+  else{u.anim='walk';const s=k.spd*dt;u.x+=dx/d*s;u.y=Math.min(830,Math.max(610,u.y+dy/d*s*.7))}}
+ for(const a of all)if(a.def<0)for(const b of all)if(a!==b&&b.def<0&&a.side===b.side&&!a.k.fly&&!b.k.fly){const dx=a.x-b.x,dy=a.y-b.y,d=Math.hypot(dx,dy);if(d<44&&d>0){a.x+=dx/d*40*dt;a.y+=dy/d*40*dt}}
+ for(const p of S.proj){const tx=p.tg.x,ty=p.tg.y-60,dx=tx-p.x,dy=ty-p.y,d=Math.hypot(dx,dy);p.a=Math.atan2(dy,dx);
+  if(d<20){p.done=true;if(p.aoe){S.fx.push({x:tx,y:p.tg.y,r:p.aoe,l:0,m:.6});burst(tx,p.tg.y-40,24,PCOL[p.kind]||PCOL.fire,200,.8);
+    for(const e of(p.side==='me'?S.foes:S.units))if(e.def<0){const dd=Math.hypot(e.x-p.tg.x,e.y-p.tg.y);if(e===p.tg)hurt(e,p.dmg);else if(dd<p.aoe)hurt(e,p.dmg*CFG.aoeFactor)}}else{if(PCOL[p.kind])burst(tx,p.tg.y-60,14,PCOL[p.kind],160,.7);hurt(p.tg,p.dmg)}}
+  else{p.x+=dx/d*p.sp*dt;p.y+=dy/d*p.sp*dt}}
+ S.proj=S.proj.filter(p=>!p.done&&p.tg&&p.tg.def<0);
+ S.units=S.units.filter(u=>u.def<.7);S.foes=S.foes.filter(u=>u.def<.7);
+ const me=alive(S.units),fo=alive(S.foes);
+ if(!me||!fo){S.endT+=dt;if(S.endT>1.4)finish()}else if(S.bt>CFG.battleMaxSecs)finish()}
+function finish(){
+ if(S.phase!=='battle')return;
+ const remaining=list=>list.reduce((sum,u)=>sum+Math.max(0,u.hp),0);
+ const ownRatio=S.battleStart&&S.battleStart.meMax?remaining(S.units)/S.battleStart.meMax:0;
+ const foeRatio=S.battleStart&&S.battleStart.foeMax?remaining(S.foes)/S.battleStart.foeMax:0;
+ const me=alive(S.units),fo=alive(S.foes);
+ const draw=me&&fo&&Math.abs(ownRatio-foeRatio)<.02;
+ const win=me&&!fo||(!draw&&ownRatio>foeRatio);
+ S.result={win,draw,m:Math.floor(Math.random()*3),ownRatio,foeRatio};
+ S.phase='result';S.autoT=0;micOff({pauseDuringCalm:false});
+ if(win){for(let i=0;i<10;i++)burst(200+Math.random()*1200,150+Math.random()*300,16,GOLD,220,1.4);[523,659,784,1046].forEach((f,i)=>beep(f,.3,'triangle',.05,i*.14))}
+ else if(draw)[523,587,659].forEach((f,i)=>beep(f,.25,'sine',.04,i*.12));
+ else[392,440,494].forEach((f,i)=>beep(f,.3,'triangle',.04,i*.18));
+ ui();
+}
+/* ================= ABLAUF ================= */
+function banner(t,s){S.banners.push({t,s,l:0,m:2.6})}
+function unlock(id){
+ if(S.unlocked.includes(id))return;
+ S.unlocked.push(id);const [x,y]=SLOT[id];S.units.push(mkUnit(id,'me',x,y,0));
+ banner('✨ Neu: '+U[id].n+'!');burst(x,y-90,50,GOLD,260,1.5);S.fx.push({x,y,r:160,l:0,m:1});
+ [523,659,784,1046].forEach((f,i)=>beep(f,.25,'triangle',.05,i*.1));
+ if(S.set.bal==='auto')buildFoes(true);
+}
+function endCalm(automatic=false){
+ if(S.phase!=='calm')return;
+ S.phase='ready';S.manualRun=false;S.autoT=automatic?2.5:0;
+ micOff({pauseDuringCalm:false});
+ S.micMsg='Ruhephase beendet. Das Mikrofon ist ausgeschaltet.';
+ if(automatic)banner('Ruhephase geschafft!','Gleich beginnt die Schlacht …');
+ ui();
+}
+function update(dt){
+ S.t+=dt;
+ const lvl=rawLevel();S.lastLvl=lvl;if(lvl!==null)S.lastOk=S.t;
+ if(lvl!==null)S.disp+=(lvl-S.disp)*(1-Math.exp(-dt/.12));
+ if(S.cal){
+  if(lvl===null){S.cal=null;S.mic.calibrated=false;S.micMsg='Kalibrierung abgebrochen: Es kommen keine Messdaten vom Mikrofon. Bitte Safari-Audiozugriff prüfen.';ui()}
+  else{
+   S.cal.t+=dt;S.cal.samples.push(lvl);
+   if(S.cal.t>=CFG.mic.calibSecs){
+    const values=[...S.cal.samples].sort((a,b)=>a-b);
+    const p80=values[Math.min(values.length-1,Math.floor((values.length-1)*.8))];
+    if(Number.isFinite(p80)&&p80<-30&&p80>-85){
+     // 9 dB Abstand zum gemessenen ruhigen Raumpegel: deutliche Stimme wird so erkennbar.
+     S.set.thr=Math.max(-72,Math.min(-24,Math.round(p80+9)));
+     S.mic.calibrated=true;
+     S.micMsg=`Kalibriert: Ruhepegel ${Math.round(p80)} dBFS, Grenze ${Math.round(effThr())} dBFS. Jetzt kann die Ruhephase starten.`;
+     save();syncUI();
+    }else{
+     S.mic.calibrated=false;
+     S.micMsg=p80<=-85?'Das Mikrofon liefert praktisch kein Signal (nur '+Math.round(p80)+' dBFS). Anderes Mikrofon wählen (Einstellungen) oder Eingangspegel im System prüfen.':'Die Kalibrierung war zu laut. Bitte erneut kalibrieren, wenn es im Raum wirklich ruhig ist.';
+    }
+    S.cal=null;ui();
+   }
+  }
+ }
+ if(S.phase==='calm'){
+  const spd=S.set.debug?CFG.debugMult:1,o={...CFG.mic,tolerance:S.set.tol,pauseDelay:S.set.pdel};
+  if(S.mic.on&&S.mic.calibrated&&Number.isFinite(lvl)){S.tr.step(dt,lvl,effThr(),spd,o);if(S.micMsg.startsWith('Keine aktuellen'))S.micMsg='Mikrofon liefert wieder Daten.'}
+  else if(!S.mic.on){S.tr.paused=!S.manualRun;if(S.manualRun)S.tr.time+=dt*spd}
+  else{
+   S.tr.paused=true;
+   if(S.mic.on&&S.mic.calibrated&&S.micMsg!=='Keine aktuellen Mikrofondaten – Ruhezeit ist sicherheitshalber pausiert.'){
+    S.micMsg='Keine aktuellen Mikrofondaten – Ruhezeit ist sicherheitshalber pausiert.';
+   }
+  }
+  S.calm=S.tr.time;
+  for(const m of CFG.milestones)if(S.calm>=m.t&&!S.unlocked.includes(m.u))unlock(m.u);
+  if(S.set.autoEnd>0&&S.calm>=S.set.autoEnd*60)endCalm(true);
+ }
+ if(S.autoT>0){S.autoT-=dt;if(S.autoT<=0){S.autoT=0;startBattle()}}
+ if(S.phase==='battle')battleStep(dt);
+ for(const u of S.units){if(u.app<1)u.app=Math.min(1,u.app+dt*1.2);if(S.phase!=='battle')u.t+=dt}
+ for(const u of S.foes){if(u.app<1)u.app=Math.min(1,u.app+dt*1.2);if(S.phase!=='battle')u.t+=dt}
+ for(const p of S.parts){p.l+=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=40*dt}S.parts=S.parts.filter(p=>p.l<p.m);
+ for(const f of S.fx)f.l+=dt;S.fx=S.fx.filter(f=>f.l<f.m);
+ for(const b of S.banners)b.l+=dt;S.banners=S.banners.filter(b=>b.l<b.m);
+ {const low=S.mic.on&&(S.noSignal||(lvl!==null&&lvl<=-85));if(low){S.lowT+=dt;if(S.lowT>3&&!S.agcTried){S.agcTried=true;tryAgc()}}else if(S.mic.on&&lvl!==null)S.lowT=0}
+ if(S.mic.on&&S.noSignal){
+  if(!S.rebuilt){S.rebuilt=true;rebuildAudio();if(!S.agcTried){S.agcTried=true;tryAgc()}}
+  else{const tk=mStream&&mStream.getAudioTracks()[0];S.micMsg='Das Mikrofon liefert nur Stille'+(tk&&tk.muted?' (Mikrofon-Spur ist stumm geschaltet)':'')+'. Bitte anderes Mikrofon wählen, Berechtigung/Stummschaltung prüfen oder manuellen Modus nutzen.'}}
+}
+function startBattle(){
+ if(S.phase==='battle'||S.phase==='result')return;
+ if(!S.units.length){S.banners=[];banner('Noch keine Einheit freigeschaltet!','Sammelt mindestens 30 Sekunden Ruhe für euren Schwertkämpfer.');return}
+ S.autoT=0;
+ if(S.set.bal==='auto')buildFoes(true);
+ {const order=[];FOE_ORDER.forEach(t=>S.foes.forEach(u=>{if(u.type===t)order.push(u)}));order.forEach((u,i)=>{[u.tx,u.ty]=foePos(i,order.length)})} // Formation einnehmen: Fernkämpfer hinten, Nahkämpfer vorn
+ S.phase='battle';micOff({pauseDuringCalm:false});
+ S.bt=0;S.endT=0;S.proj=[];
+ S.battleStart={meMax:S.units.reduce((a,u)=>a+u.max,0),foeMax:S.foes.reduce((a,u)=>a+u.max,0)};
+ for(const u of[...S.units,...S.foes]){u.hp=u.max;u.cd=.3;u.atk=0;u.did=false;u.charged=false;u.def=-1;u.tg=null;u.app=1}
+ banner('Die Schlacht beginnt!');beep(220,.4,'sawtooth',.04);ui();
+}
+function newRound(){
+ S.slow=false;S.ema=.016;S.phase='idle';S.autoT=0;micOff({pauseDuringCalm:false});
+ S.tr.reset();S.calm=0;S.unlocked=[];S.units=[];S.parts=[];S.proj=[];S.fx=[];S.banners=[];S.foes=[];
+ S.result=null;S.battleStart=null;S.bt=0;S.endT=0;S.manualRun=true;S.disp=0;
+ S.micMsg='Mikrofon aus – wählt Mikrofon oder manuellen Modus.';
+ buildFoes();ui();syncUI();
+}
+function show(id,v){$(id).style.display=v?'':'none'}
+function ui(){
+ const p=S.phase,m=S.mic.on;
+ $('bMic').textContent=micPending?'🎤 Mikrofon wird aktiviert …':m?'🎤 Mikrofon aus':'🎤 Mikrofon aktivieren';$('bMic').disabled=micPending;
+ show('bMic',p==='idle');show('bCal',m&&p==='idle'&&!S.mic.calibrated&&!S.cal);
+ show('bStart',p==='idle');show('bTog',p==='calm'&&!m);
+ $('bTog').textContent=S.manualRun?'⏸ Manuell pausieren':'▶ Manuell fortfahren';
+ show('bEnd',p==='calm');show('bFight',p==='ready'&&!S.autoT);show('bNew',p==='result');show('bSet',p!=='battle');
+}
+
+$('bMic').onclick=()=>{
+ if(S.mic.on){micOff();S.micMsg='Mikrofon aus – manueller Modus. Starte die Ruhephase und steuere sie mit Pause/Weiter.';ui()}
+ else micOn();
+};
+$('bCal').onclick=()=>{if(S.mic.on&&S.phase==='idle'){S.cal={t:0,samples:[]};S.micMsg='Kalibrierung läuft – bitte fünf Sekunden möglichst ruhig sein. Nicht sprechen.';ui()}};
+$('bStart').onclick=startCalm;
+$('bTog').onclick=()=>{if(S.phase==='calm'&&!S.mic.on){S.manualRun=!S.manualRun;S.tr.paused=!S.manualRun;ui()}};
+$('bEnd').onclick=()=>endCalm(false);$('bFight').onclick=startBattle;$('bNew').onclick=newRound;
+$('bSet').onclick=()=>{if(S.phase!=='battle'){syncUI();$('set').classList.add('open')}};
+$('bClose').onclick=$('bClose2').onclick=()=>$('set').classList.remove('open');
+function startCalm(){
+ if(S.phase!=='idle')return;
+ if(S.mic.on&&!S.mic.calibrated){S.micMsg='Bitte zuerst das Mikrofon kalibrieren oder das Mikrofon ausschalten und den manuellen Modus verwenden.';ui();return}
+ S.tr.reset();if(S.mic.on)S.tr.sm=S.disp;S.calm=0;S.phase='calm';S.manualRun=!S.mic.on;ui();
+}
+addEventListener('keydown',e=>{
+ if(e.key===' '&&S.phase==='calm'&&!S.mic.on){e.preventDefault();S.manualRun=!S.manualRun;S.tr.paused=!S.manualRun}
+ else if(e.key==='Enter'&&!$('set').classList.contains('open')){if(S.phase==='idle')startCalm();else if(S.phase==='ready')startBattle();else if(S.phase==='result')newRound()}
+ else if(e.key==='s'||e.key==='S')$('bSet').click();
+  else if(e.key==='m'||e.key==='M'){S.set.diag=!S.set.diag;syncUI()}
+ else if(e.key==='d'||e.key==='D'){S.set.debug=!S.set.debug;syncUI()}
+ ui();
+});
+/* ================= EINSTELLUNGEN ================= */
+const CT=[
+ ['h1','🎮 Spiel','h'],
+ ['bg','Hintergrund','sel',[[0,'Die grüne Wiese'],[1,'Das Schlachtfeld'],[2,'Die Berglandschaft']]],
+ ['autoEnd','Ruhephase beenden','sel',[[0,'Von Hand'],[1,'Automatisch nach 1 Min.'],[3,'Automatisch nach 3 Min.'],[5,'Automatisch nach 5 Min.'],[7,'Automatisch nach 7 Min.'],[10,'Automatisch nach 10 Min.']]],
+ ['h2','⚔ Gegner','h'],
+ ['bal','Balancing','sel',[['auto','Automatisch (passt sich eurer Armee an)'],['manual','Manuell (Gegner selbst wählen)']]],
+ ['diff','Schwierigkeit (nur automatisch)','sel',[['easy','Leicht'],['normal','Normal'],['hard','Herausfordernd'],['custom','Benutzerdefiniert']]],
+ ['custom','Eigene Gegnerstärke in % (nur „Benutzerdefiniert“)','rng',40,120,5],
+ ['orcAxe','Orc-Axtkämpfer (nur manuell)','rng',0,10,1],['orcBow','Orc-Bogenschützen (nur manuell)','rng',0,10,1],['troll','Trolle (nur manuell)','rng',0,5,1],
+ ['blackKnight','Schwarze Ritter (nur manuell)','rng',0,5,1],['minotaur','Minotauren (nur manuell)','rng',0,3,1],['hydra','Hydren (nur manuell)','rng',0,2,1],
+ ['h3','🎤 Mikrofon','h'],
+ ['micDev','Mikrofon (Gerät)','dev'],
+ ['sens','Empfindlichkeit (links empfindlicher, rechts unempfindlicher)','rng',0,100,5],
+ ['thr','Lautstärke-Grenze in dBFS (wird beim Kalibrieren gesetzt)','rng',-75,-20,1],
+ ['tol','Toleranz für kurze Geräusche (Sekunden)','rng',0,6,.5],['pdel','Pausenverzögerung: Ruhe bis Weiterzählen (Sekunden)','rng',0,6,.5],
+ ['micProc','Browser-Verstärkung/Filter nutzen (bei sehr leisem Mikrofon, z. B. Firefox)','chk'],['diag','Mikrofon-Diagnose anzeigen (Taste M)','chk'],
+ ['h4','🔧 Sonstiges','h'],
+ ['sound','Soundeffekte','chk'],['anim','Animationen','chk'],['debug','Debug: Ruhezeit ×10','chk']];
+CT.forEach(([k,,t,o,mx])=>{if(t==='rng'){const v=Number(S.set[k]);S.set[k]=Math.min(mx,Math.max(o,Number.isFinite(v)?v:DEF[k]))}}); // ungültige gespeicherte Werte abfangen
+CT.forEach(([k,l,t,o,mx,st])=>{const d=document.createElement('div');d.className='row';
+ if(t==='h'){d.className='';d.innerHTML=`<h3>${l}</h3>`;$('sb').append(d);return}
+ if(t==='dev'){d.innerHTML=`<label for="s_micDev">${l}</label><select id="s_micDev"><option value="">Standard</option></select>`;$('sb').append(d);return}
+ let h=`<label for="s_${k}">${l} <b id="v_${k}"></b></label>`;
+ h+=t==='sel'?`<select id="s_${k}">${o.map(([v,n])=>`<option value="${v}">${n}</option>`).join('')}</select>`:t==='chk'?`<input type="checkbox" id="s_${k}">`:`<input type="range" id="s_${k}" min="${o}" max="${mx}" step="${st}">`;
+ d.innerHTML=h;$('sb').append(d);
+ d.querySelector('#s_'+k).addEventListener('input',e=>{const el=e.target;S.set[k]=t==='chk'?el.checked:(t==='sel'&&isNaN(+el.value))?el.value:+el.value;save();
+  if(['bal','diff','custom','orcAxe','orcBow','troll','blackKnight','minotaur','hydra'].includes(k)&&['idle','calm','ready'].includes(S.phase))buildFoes();if(k==='micProc'&&S.mic.on&&S.phase==='idle'){micOff();micOn()}syncUI()})});
+$('s_micDev').addEventListener('change',e=>{S.set.micDev=e.target.value;save();if(S.mic.on&&S.phase==='idle'){micOff();micOn()}});
+function syncUI(){fillDevices();CT.forEach(([k,,t])=>{if(t==='h'||t==='dev')return;const el=$('s_'+k);if(t==='chk')el.checked=S.set[k];else el.value=S.set[k];if(t==='rng')$('v_'+k).textContent=S.set[k]});
+ {const auto=S.set.bal==='auto',dis=(k,off)=>{const el=$('s_'+k);el.disabled=off;el.closest('.row').style.opacity=off?.45:1};
+  ['orcAxe','orcBow','troll','blackKnight','minotaur','hydra'].forEach(k=>dis(k,auto));dis('diff',!auto);dis('custom',!auto||S.set.diff!=='custom')}
+ const o=overview(),r=o.m?Math.round(o.e/o.m*100)+' %':'–';
+ $('ov').innerHTML=`<b>Kampfübersicht (geschätzt)</b><br>Eure Armee jetzt: ${Math.round(o.m)} · mit allen Einheiten: ${Math.round(o.all)}<br>${S.set.bal==='auto'?`Gegner: ${S.foes.length} Figuren · sie wachsen mit eurer Armee mit`:`Gegner: ${Math.round(o.e)} (Stärke) · Verhältnis jetzt: ${r} · bei voller Armee: ${o.all?Math.round(o.e/o.all*100):0} %`}<br><small>Geräuschgrenze: ${Math.round(effThr())} dBFS · ${S.set.bal==='auto'?'Automatisches Balancing':'Manuelles Balancing'}</small>`}
+/* ================= SCHLEIFE ================= */
+let last=performance.now();
+function loop(n){const raw=(n-last)/1000,dt=Math.min(.05,raw);last=n;S.ema=(S.ema||.016)*.95+Math.min(.2,raw)*.05;if(S.phase==='battle'&&S.ema>.032)S.slow=true; // zu langsam: Umrisse abschalten
+ update(dt);draw();requestAnimationFrame(loop)}
+window.__stille={micOn,SLOT,U,draw,S,CFG,CalmTracker,strength,autoFoes,simulateArmyBattle,scaledFoeStats,buildFoes,mkUnit,battleStep,unlock,newRound,startBattle,endCalm,update,startCalm};
+buildFoes();ui();syncUI();requestAnimationFrame(loop);
+</script></body></html>
